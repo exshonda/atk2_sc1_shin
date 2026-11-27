@@ -9,8 +9,10 @@
 #  使い方は同じディレクトリの README.md を参照．
 #
 #  変数:
-#    GCOV_FLAGS     計装オプション．条件カバレッジ (MC/DC) を取る場合は
-#                   -fcondition-coverage を足す．-fprofile-info-section は必須．
+#    GCOV_FLAGS     計装オプション．条件カバレッジ (MC/DC) / パスカバレッジを
+#                   取る場合は -fcondition-coverage / -fpath-coverage を足す
+#                   (スタックも増やすこと．README.md 7 章)．
+#                   -fprofile-info-section は必須．
 #    GCOV_LDSCRIPT  .gcov_info を ROM に集めるリンカスクリプト．
 #                   既定は HSB RH850F1K (rh850_f1k_1m.ld) の gcov 版．
 #    GCOV_UART_DUMP true にすると gcov_dump.c をリンクする (UART で取り出す

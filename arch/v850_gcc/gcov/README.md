@@ -88,7 +88,7 @@ gcov 版リンカスクリプトの変更点は 3 か所で，元の `rh850_f1k_
 
 | 変数 | 既定値 | 用途 |
 |---|---|---|
-| `GCOV_FLAGS` | `--coverage -fprofile-info-section` | 条件カバレッジを足すなら `-fcondition-coverage` を加える (7 章) |
+| `GCOV_FLAGS` | `--coverage -fprofile-info-section` | 条件・パスを足すなら `-fcondition-coverage -fpath-coverage` を加える (7 章) |
 | `GCOV_LDSCRIPT` | `rh850_f1k_1m_gcov.ld` | F1KM-S1 では `rh850_f1km_s1_1m_gcov.ld` を指す (8 章) |
 | `GCOV_UART_DUMP` | 空 | `true` で `gcov_dump.c` をリンクする (5.2 節) |
 
@@ -194,18 +194,48 @@ mv *.gcov gcov_out/
 build ディレクトリ以外で実行すると `Cannot open source file` になる．
 `-b` で分岐，`-f` で関数ごとの要約が出る．
 
-## 7. 取れるカバレッジの種類
+## 7. 取れるカバレッジは 5 種類，条件とパスはスタックと ROM を食う
 
-| 種類 | 計装オプション | gcov の表示 | 実機確認 |
+| 種類 | 計装オプション | gcov の表示 | 実機確認 (HSB) |
 |---|---|---|---|
 | 行 (文) | `--coverage` | 既定 | 済 |
 | 関数 (呼出し回数) | `--coverage` | `-f` | 済 |
 | 分岐 (taken / not taken) | `--coverage` | `-b` / `-c` | 済 |
-| 条件 (MC/DC，GCC 14 以降) | `-fcondition-coverage` を追加 | `-g` (`--conditions`) | 未 |
-| パス (prime path，GCC 15 以降) | `-fpath-coverage` を追加 | `-e` (`--prime-paths`) | 未 |
+| 条件 (MC/DC，GCC 14 以降) | `-fcondition-coverage` を追加 | `-g` (`--conditions`) | 済 |
+| パス (prime path，GCC 15 以降) | `-fpath-coverage` を追加 | `-e` (`--prime-paths`) | 済 |
 
-条件とパスのカウンタはマージ方式が OR なだけで，.gcda の形式は行・分岐と
-同じなので，3 つのスクリプトはそのまま扱える見込み (未検証)．
+条件とパスを足すときは `GCOV_FLAGS` ごと渡す．
+
+```sh
+make GCOV_FLAGS='--coverage -fprofile-info-section -fcondition-coverage -fpath-coverage'
+```
+
+- **条件カバレッジ**は，`if (a && b)` のような複合条件の各項 (`a`，`b`) が，
+  判定結果を左右する形で真と偽の両方を取ったかを見る (MC/DC の masking 版)．
+- **パスカバレッジ**は，関数内の道筋 (分岐の組み合わせ) を単位にする．
+  ループで無限に増えないよう prime path (同じ地点を 2 度通らず，他の道筋の
+  一部でもない道筋) に限って数える．分岐が多い関数では本数が跳ね上がる
+  ので，`-fpath-coverage-limit=` で関数ごとの上限を決められる．
+
+HSB RH850F1K の sample1 (`-O0`) で 3 種類を同時に計装したときの実測:
+
+| | 行・分岐のみ | 条件・パスも |
+|---|---|---|
+| text | 210KB | 427KB |
+| カウンタ領域 | 10,560 バイト | 18,648 バイト |
+| 必要だったスタック | タスク・フック 2048 | タスク・フック 4096，UART の ISR 2048 |
+
+**スタックは 2048 のままだと起動直後に `E_OS_STACKFAULT` で止まった．**
+ISR 用スタックは `arch/v850_gcc/uart.arxml` にあるので，写しを build
+ディレクトリに置いて値を変える (`sample1.arxml` と同じく，置いた方が優先される)．
+HSB の RAM 96KB に対して残りは約 12KB だった．
+
+確認は 5.2 節の UART ダンプ (libgcov 自身の出力) を正解として行った．
+`gcov_dump()` の末尾でブレークして同じ瞬間のカウンタを読むと，
+gcov_from_mem.py の .gcda は 16 ファイルともバイト単位で一致した．
+このとき 0 以外の値を持つカウンタは条件 221 個，パス 172 個あり，
+空の比較ではない．
+
 値プロファイル (`-fprofile-generate` で増える topn 等) には
 gcov_from_mem.py が対応しておらず，エラーで止まる．
 
@@ -262,6 +292,8 @@ gcov 部分 (`Makefile.gcov` と 3 つのスクリプト) はボードに依存�
 
 - **起動直後に `E_OS_STACKFAULT`** → スタック不足．計装すると増える．
   `sample1.arxml` の `OsTaskStackSize` / `OsHookStackSize` を増やす．
+  条件・パスも計装するなら 4096 と，`uart.arxml` の `OsIsrStackSize` も
+  2048 に (7 章)．
 - **リンクで `__gcov_merge_add` が未定義 (cfg1_out)** → `cfg1_out.o` まで
   計装している．`Makefile.gcov` は除外済み．自前で `KERNEL_CFLAGS` に
   `--coverage` を足すと起きる．
