@@ -1,0 +1,60 @@
+#
+#  gcov カバレッジ計測用の追加定義（V850/RH850 GCC 用）
+#
+#  ビルドディレクトリの Makefile の「末尾」で include すること．
+#  （KERNEL_ALL_COBJS などの定義より後で読む必要がある）
+#
+#      include $(SRCDIR)/arch/v850_gcc/gcov/Makefile.gcov
+#
+#  使い方は同じディレクトリの README.md を参照．
+#
+#  変数:
+#    GCOV_FLAGS     計装オプション．条件カバレッジ (MC/DC) を取る場合は
+#                   -fcondition-coverage を足す．-fprofile-info-section は必須．
+#    GCOV_LDSCRIPT  .gcov_info を ROM に集めるリンカスクリプト．
+#                   既定は HSB RH850F1K (rh850_f1k_1m.ld) の gcov 版．
+#    GCOV_UART_DUMP true にすると gcov_dump.c をリンクする (UART で取り出す
+#                   場合のみ．アプリから gcov_dump() を呼ぶこと)．
+#
+
+GCOV_DIR ?= $(SRCDIR)/arch/v850_gcc/gcov
+GCOV_FLAGS ?= --coverage -fprofile-info-section
+GCOV_LDSCRIPT ?= $(GCOV_DIR)/rh850_f1k_1m_gcov.ld
+
+#
+#  計装するのはカーネル側の C オブジェクト (kernel/ arch/ target/) のみ．
+#  cfg1_out.o は pass1 のホスト側検査用で実行しないうえ，計装すると
+#  libgcov 無しのリンクで __gcov_merge_add が未定義になるので除外する．
+#
+$(filter-out $(OBJDIR)/cfg1_out.o,$(KERNEL_ALL_COBJS)): KERNEL_CFLAGS += $(GCOV_FLAGS)
+
+#
+#  リンカスクリプトの差し替えと libgcov のリンク
+#  (LDFLAGS / LIBS はレシピ実行時に展開されるので末尾での変更が効く)
+#
+LDFLAGS := $(patsubst $(LDSCRIPT),$(GCOV_LDSCRIPT),$(LDFLAGS))
+LIBS := -lgcov $(LIBS)
+$(OBJFILE): $(GCOV_LDSCRIPT)
+
+#
+#  UART ダンプ (任意)
+#
+ifeq ($(GCOV_UART_DUMP),true)
+APPL_COBJS := $(APPL_COBJS) $(OBJDIR)/gcov_dump.o
+$(OBJFILE): $(OBJDIR)/gcov_dump.o
+$(OBJDIR)/gcov_dump.o: $(GCOV_DIR)/gcov_dump.c | Os_Lcfg.timestamp $(OBJDIR)
+	$(CC) -c -o $@ -MD -MP -MF $(DEPDIR)/gcov_dump.d $(CFLAGS) $(APPL_CFLAGS) $<
+endif
+
+#
+#  CS+ (E1/E2) で書き込むための ELF を作る．
+#  .bss を除き，.data の VMA を LMA (ROM 上の初期値) に付け替える．
+#  (arch/v850_gcc/conv2cs+.rb と同じ処理を objcopy だけで行う)
+#  gcov_from_mem.py には付け替え前の $(OBJFILE) を渡すこと．
+#
+.PHONY: csplus-elf
+csplus-elf: $(OBJNAME).elf
+$(OBJNAME).elf: $(OBJFILE)
+	cp $(OBJFILE) $@
+	$(OBJCOPY) -R .bss $@
+	$(OBJCOPY) --change-section-vma .data=0x$$($(OBJDUMP) -h $(OBJFILE) | awk '$$2==".data"{print $$5}') $@

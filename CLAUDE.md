@@ -23,6 +23,8 @@ User-facing documentation (Japanese) is in:
 - [target/ek_ra6m5_llvm/README.md](target/ek_ra6m5_llvm/README.md) — EK-RA6M5 board
 - [target/hsbrh850f1k_ccrh/README.md](target/hsbrh850f1k_ccrh/README.md) — HSB RH850F1K board (CC-RH)
 - [target/rh850f1kms1_ccrh/README.md](target/rh850f1kms1_ccrh/README.md) — RH850/F1KM-S1 (CC-RH)
+- [target/rh850f1kms1_gcc/README.md](target/rh850f1kms1_gcc/README.md) — RH850/F1KM-S1 (GCC; build only, not run on hardware yet)
+- [arch/v850_gcc/gcov/README.md](arch/v850_gcc/gcov/README.md) — gcov coverage on RH850 with GCC 16.2 (toolchain build, instrumentation, counter readout via debugger or UART)
 - [cfg/cfg_py/README.md](cfg/cfg_py/README.md) — cfg Python port
 
 Read those before guessing. Source-level docs in `doc/` describe the original ATK2 SC1 kernel.
@@ -228,6 +230,12 @@ Everything under "HSB RH850F1K (ccrh)" below applies here too (same toolchain, s
 - **ICU IELSR.IR must be cleared** in each ISR after handling, otherwise the interrupt re-enters in a tight loop. Wrappers in `target_config.c` and `target_hw_counter.c` call `R_BSP_IrqStatusClear()` accordingly.
 
 ## 開発項目
+- RH850 で GCC (v850-elf 16.2) による gcov カバレッジ取得 **(HSB RH850F1K で実機確認済み; F1KM-S1 はビルドまで)**
+  - CC-RH には計装オプションが無く，CS+ のカバレッジはシミュレータ専用のため GCC でビルドして測る
+  - ツール一式は `arch/v850_gcc/gcov/` (`Makefile.gcov` を build ディレクトリの Makefile 末尾で include)
+  - build ディレクトリ: `obj/obj_hsbrh850f1k_gcc{,_cov}/`, `obj/obj_rh850f1kms1_gcc{,_cov}/`
+  - F1KM-S1 の GCC 版ターゲット `target/rh850f1kms1_gcc/` は CC-RH 版から CC-RH 固有部を外して作った (実機未確認)
+  - 詳細は [`arch/v850_gcc/gcov/README.md`](arch/v850_gcc/gcov/README.md)
 - RH850/F1KM-S1 (R7F701684) 対応を入れる **(ビルドまで完了; 実機未確認)**
   - HSB RH850F1K 依存部をベースに，クロック・RLIN32・TAUB を差し替え
   - `target/rh850f1kms1_ccrh/` (単層) + `arch/v850_gcc/{rh850_f1km.*,taub_hw_counter.c}`
