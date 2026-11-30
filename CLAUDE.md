@@ -230,11 +230,13 @@ Everything under "HSB RH850F1K (ccrh)" below applies here too (same toolchain, s
 - **ICU IELSR.IR must be cleared** in each ISR after handling, otherwise the interrupt re-enters in a tight loop. Wrappers in `target_config.c` and `target_hw_counter.c` call `R_BSP_IrqStatusClear()` accordingly.
 
 ## 開発項目
-- RH850 で GCC (v850-elf 16.2) による gcov カバレッジ取得 **(HSB RH850F1K で実機確認済み; F1KM-S1 は実機で起動とカウンタ読出しまで確認，UART 経由の回数照合は未実施)**
+- RH850 で GCC (v850-elf 16.2) による gcov カバレッジ取得 **(HSB RH850F1K で実機確認済み; F1KM-S1 は実機で 3 分動かしてカウンタ読出しまで確認，UART 経由の回数照合は未実施)**
   - CC-RH には計装オプションが無く，CS+ のカバレッジはシミュレータ専用のため GCC でビルドして測る
   - ツール一式は `arch/v850_gcc/gcov/` (`Makefile.gcov` を build ディレクトリの Makefile 末尾で include)
   - build ディレクトリ: `obj/obj_hsbrh850f1k_gcc{,_cov}/`, `obj/obj_rh850f1kms1_gcc{,_cov}/`
   - F1KM-S1 の GCC 版ターゲット `target/rh850f1kms1_gcc/` は CC-RH 版から CC-RH 固有部を外して作った (2026-11-30 実機で起動確認; 確認はデバッガのみで UART のバナーは未確認)
+  - F1KM-S1 の gcov 版を約 182 秒動かすと 10ms 周期のカウンタ通知が 18,214 回で経過時間と合う．行カバレッジは `.c` 16 ファイルで 443 / 1,465 行 (UART 入力なし)
+  - CS+ の MCP 経由で操作するとき: run を 10 分ほど続けると MCP との通信が切れ (2 回再現，原因未確認)，E2 をつなぎ直すまで `connect_target` が `CSPLUS_API_ERROR` になる．計測は 3 分程度に区切る．ブレーク番号は接続・書込みで振り直されるので，`list_breakpoints` の直後に `remove_breakpoint` する
   - 詳細は [`arch/v850_gcc/gcov/README.md`](arch/v850_gcc/gcov/README.md)
 - RH850/F1KM-S1 (R7F701684) 対応を入れる **(CC-RH 版は実機で動作確認済み)**
   - HSB RH850F1K 依存部をベースに，クロック・RLIN32・TAUB を差し替え
