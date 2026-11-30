@@ -243,8 +243,9 @@ gcov_from_mem.py が対応しておらず，エラーで止まる．
 ## 8. RH850/F1KM-S1: 実機で起動とカウンタ読出しまで確認
 
 F1KM-S1 には GCC 版ターゲット `target/rh850f1kms1_gcc/` と build ディレクトリ
-を用意した．2026-11-30 に CS+ + E2 の実機で次の 1・2 を確かめ，gcov 版の
-カウンタを `gcov_from_mem.py --mcp` で読んでレポートを作った．UART を
+を用意した．2026-11-30 に CS+ + E2 の実機で次の 1・2 を確かめ，gcov 版を
+約 3 分動かしてから `gcov_from_mem.py --mcp` でカウンタを読み，レポートを
+作った (10ms 周期のカウンタ通知が 18,214 回で，経過時間と合う)．UART を
 Linux 側につないでいなかったため，バナーの確認と 3 の回数照合はまだ
 (詳細は [`target/rh850f1kms1_gcc/README.md`](../../../target/rh850f1kms1_gcc/README.md) の 4 章)．ターゲットの作り方と
 CC-RH 版との関係は [`target/rh850f1kms1_gcc/README.md`](../../../target/rh850f1kms1_gcc/README.md) にある．
@@ -320,6 +321,12 @@ gcov 部分 (`Makefile.gcov` と 3 つのスクリプト) はボードに依存�
 - **`remove_breakpoint` で別のブレークが消えた** → CS+ はブレークの番号を
   接続や書込みのたびに振り直す．`list_breakpoints` の直後に消し，
   もう一度一覧を見て確かめる．古い一覧の番号を使わない．
+- **10 分ほど run したままにすると MCP サーバーとの通信が切れる** →
+  F1KM-S1 で 2 回とも 9〜10 分で起きた (1 回目は経路が消え，2 回目は
+  `initialize` に応答が無かった)．その後は CS+ を再起動しても
+  `connect_target` が `CSPLUS_API_ERROR` になり，E2 を USB からつなぎ直すと
+  直った．原因は未確認．3 分の計測は通ったので，長く取るなら短い run を
+  区切って読む．
 - **MCP の `read_memory` が `[null]` を返す** → halt 直後の 1 回目で
   起きることがあった．読み直すと値が返る．
 - **gcov が `Cannot open source file`** → build ディレクトリ以外で

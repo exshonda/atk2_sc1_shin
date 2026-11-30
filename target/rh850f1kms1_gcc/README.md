@@ -67,10 +67,20 @@ Linux から操作した．UART は Windows 側にしかつないでいなかっ
 | TAUB0 ch14 の割込みが入る | ○ (EIIC = 0x109C = ch.156 = TAUB0I0 + 14) | ○ (同左) |
 | 周期アラームが進む | ○ (`MainCycArm` の満了ティックが 2 秒で変化) | ○ (`kernel_notify_hardware_counter` → `kernel_set_event_action` に到達) |
 | gcov カウンタを読んでレポートを作る | － | ○ (`gcov_from_mem.py --mcp` で 10,400 バイト，16 ファイル) |
+| 3 分間連続で動かす | － | ○ (下記) |
 
 - 通常版は `.bss` 全体 (0xfede0000〜0xfede26e4) を run の前後で読んで
   差分を取った．変化したのは `_kernel_almcb_table+0x8` (MainCycArm の
   次の満了ティック，0xdaa0 → 0x22da) と，割込み処理で使う OS スタックだけ．
+- gcov 版は reset から halt まで約 182 秒動かした．UART から何も送って
+  いないので，動くのは起動処理と 10ms 周期の MainCycArm だけである．
+  `kernel_notify_hardware_counter` と `kernel_set_event_action` は
+  18,214 回，`WaitEvent` は 18,215 回 (最初の 1 回の分だけ多い) で，
+  182 秒 ÷ 10ms ≒ 18,200 と合う．`ActivateTask` / `GetResource` /
+  `SetEvent` は 0 回．このときの行カバレッジは `.c` 16 ファイルの合計で
+  443 / 1,465 行 (約 30%．ヘッダは含めない)．
+- 10 分間の連続実行は 2 回とも 9〜10 分で MCP サーバーとの通信が切れて
+  取れなかった (gcov の README の 9 章)．
 - RAM 先頭 `0xFEDE0000` は読み書きできた．gcov 版で使うのは 0xfedeb4c0 付近
   までで，128KB 全体があるかは確かめていない (3 章の推定のまま)．
 
