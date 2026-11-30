@@ -4,8 +4,9 @@ RH850/F1KM-S1 (R7F701684) を GCC 16.2 (v850-elf) でビルドするための
 ターゲット依存部．主な用途は gcov によるカバレッジ計測
 ([`arch/v850_gcc/gcov/README.md`](../../arch/v850_gcc/gcov/README.md))．
 
-**状態: ビルドまで確認．実機での動作は未確認 (2026-11-28)．**
-実機で動いているのは CC-RH 版 ([`../rh850f1kms1_ccrh/`](../rh850f1kms1_ccrh/README.md)) だけ．
+**状態: 通常版 (`-O2`) と gcov 版 (`-O0`) が実機で起動し，TAUB の割込みで
+アラームが進むことを確認した (2026-11-30)．** 確認はデバッガで RAM と PC を
+読んで行った．UART のバナーとコマンド応答はまだ見ていない (4 章)．
 
 ## 1. ビルド
 
@@ -51,19 +52,50 @@ UART ドライバ (`arch/v850_gcc/uart_rlin.c`) は CC-RH 版と共通．
 - **最適化は既定で `-O2`．** gcov 版の build ディレクトリだけ
   `OMIT_OPTIMIZATION = true` で `-O0` にしている．
 
-## 4. 実機確認の手順 (未実施)
+## 4. 実機確認 (2026-11-30)
 
-1. 通常版を書き込み，UART (RLIN32，P10_14 = TX，115200bps 8N1) にバナー
-   `TOPPERS/ATK2-SC1 Release 1.4.2 for RH850/F1KM-S1` が出ることを見る．
-   - rfp-cli: `rfp-cli -device RH850 -tool e2 -osc 20.0 -auto -run atk2-sc1.srec`
-     (メイン OSC 20MHz)
-   - CS+: `make csplus-elf` は gcov 版にしか無いので，通常版では
-     `arch/v850_gcc/conv2cs+.rb` 相当の変換を行う
-     (`.bss` を除き，`.data` の VMA を LMA に付け替える)．
-2. sample1 の `B` で `MainCycArm` の残りカウントが減ることを見る (TAUB の
-   割込みで周期アラームが進んでいる)．
+CS+ V8.16 + E2 で書き込み，CS+ の MCP サーバー (rh850-csplus-mcp) 経由で
+Linux から操作した．UART は Windows 側にしかつないでいなかったので，
+動作はデバッガで RAM・PC・レジスタを読んで判断した．
+
+### 4.1 確認できたこと
+
+| 項目 | 通常版 (`-O2`) | gcov 版 (`-O0`) |
+|---|---|---|
+| CS+ での書込み (SHA-256 照合) | ○ | ○ |
+| 起動して OS がアイドルループに入る | ○ (PC = dispatcher の `halt` 直後) | ○ (sample1 の `WaitEvent` まで到達) |
+| TAUB0 ch14 の割込みが入る | ○ (EIIC = 0x109C = ch.156 = TAUB0I0 + 14) | ○ (同左) |
+| 周期アラームが進む | ○ (`MainCycArm` の満了ティックが 2 秒で変化) | ○ (`kernel_notify_hardware_counter` → `kernel_set_event_action` に到達) |
+| gcov カウンタを読んでレポートを作る | － | ○ (`gcov_from_mem.py --mcp` で 10,400 バイト，16 ファイル) |
+
+- 通常版は `.bss` 全体 (0xfede0000〜0xfede26e4) を run の前後で読んで
+  差分を取った．変化したのは `_kernel_almcb_table+0x8` (MainCycArm の
+  次の満了ティック，0xdaa0 → 0x22da) と，割込み処理で使う OS スタックだけ．
+- RAM 先頭 `0xFEDE0000` は読み書きできた．gcov 版で使うのは 0xfedeb4c0 付近
+  までで，128KB 全体があるかは確かめていない (3 章の推定のまま)．
+
+### 4.2 まだ確かめていないこと
+
+1. UART (RLIN32，P10_14 = TX，115200bps 8N1) にバナー
+   `TOPPERS/ATK2-SC1 Release 1.4.2 for RH850/F1KM-S1` が出ること．
+2. sample1 の `B` で `MainCycArm` の残りカウントが減ること．
 3. gcov 版で [`arch/v850_gcc/gcov/README.md`](../../arch/v850_gcc/gcov/README.md)
-   の 8 章の検証 (API 呼出し回数の照合) を行う．
+   の 8 章にある API 呼出し回数の照合 (コマンド列を UART から送る必要がある)．
+4. rfp-cli での書込み: `rfp-cli -device RH850 -tool e2 -osc 20.0 -auto -run atk2-sc1.srec`
+   (メイン OSC 20MHz)．
+
+### 4.3 CS+ で書き込むときの ELF
+
+GCC の ELF は CS+ にそのまま渡せない (`.data` を VMA に書くため，起動時の
+初期値コピーが消去済みフラッシュで上書きされる)．gcov 版は `make csplus-elf`
+で `atk2-sc1.elf` を作る．通常版にはこのターゲットが無いので，同じ処理を
+手で行う．
+
+```sh
+cp atk2-sc1 atk2-sc1.elf
+v850-elf-objcopy -R .bss atk2-sc1.elf
+v850-elf-objcopy --change-section-vma .data=0x$(v850-elf-objdump -h atk2-sc1 | awk '$2==".data"{print $5}') atk2-sc1.elf
+```
 
 動かないときにまず疑う所:
 
