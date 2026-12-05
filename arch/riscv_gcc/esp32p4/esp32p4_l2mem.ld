@@ -29,6 +29,19 @@ MEMORY
 	sram_high (RW)		: org = 0x4FF40000, len = 0x4FFA0000 - 0x4FF40000
 }
 
+/*
+ *  ロード単位（プログラムヘッダ）．コード（RX）とデータ（RW）を分け，
+ *  書き込みも実行もできるセグメントを作らない．
+ */
+PHDRS
+{
+	appdesc_ph	PT_LOAD FLAGS(4);	/* R */
+	pad_ph		PT_LOAD FLAGS(4);	/* R */
+	text_ph		PT_LOAD FLAGS(5);	/* R + X */
+	data_ph		PT_LOAD FLAGS(6);	/* R + W */
+	bss_ph		PT_LOAD FLAGS(6);	/* R + W (ファイルには無い) */
+}
+
 PROVIDE(hardware_init_hook = 0);
 PROVIDE(software_init_hook = 0);
 
@@ -41,13 +54,13 @@ SECTIONS
 	.flash.appdesc :
 	{
 		KEEP(*(.flash.appdesc))
-	} > flash_pad0
+	} > flash_pad0 :appdesc_ph
 
 	/* flash にマップされる 2 本目のセグメント */
 	.flash.pad :
 	{
 		KEEP(*(.flash.pad))
-	} > flash_pad1
+	} > flash_pad1 :pad_ph
 
 	.text :
 	{
@@ -55,13 +68,13 @@ SECTIONS
 		KEEP(*(.text.start))
 		*(.text .text.*)
 		_etext = .;
-	} > sram_low
+	} > sram_low :text_ph
 
 	.rodata ALIGN(16) :
 	{
 		*(.rodata .rodata.*)
 		*(.srodata .srodata.*)
-	} > sram_low
+	} > sram_low :text_ph
 
 	.data ALIGN(16) :
 	{
@@ -71,7 +84,7 @@ SECTIONS
 		*(.sdata .sdata.*)
 		. = ALIGN(16);
 		__data_end = .;
-	} > sram_low
+	} > sram_low :data_ph
 
 	/* ここから下はロードされない（スタートアップでゼロ埋めする） */
 	.bss (NOLOAD) : ALIGN(16)
@@ -82,14 +95,14 @@ SECTIONS
 		*(COMMON)
 		. = ALIGN(16);
 		__bss_end = .;
-	} > sram_high
+	} > sram_high :bss_ph
 
 	.stack (NOLOAD) : ALIGN(16)
 	{
 		_kernel_stack_bottom = .;
 		. += _kernel_stack_size;
 		_kernel_stack_top = .;
-	} > sram_high
+	} > sram_high :bss_ph
 
 	/*
 	 *  静的リンクなので動的再配置は無いはず．あればリンクを止める
@@ -98,7 +111,7 @@ SECTIONS
 	.rela.dyn :
 	{
 		*(.rela.*)
-	}
+	} :NONE
 	ASSERT(SIZEOF(.rela.dyn) == 0, "unexpected dynamic relocations")
 
 	/* デバッグ情報（ロードされない） */

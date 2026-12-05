@@ -76,17 +76,21 @@ ATK2 は指示書どおり SYSTIMER を使う．
 
 | WDT | 誰がどうするか | 確度 | 根拠 |
 |---|---|---|---|
-| RWDT（LP_WDT，RTC WDT） | ROM が起動時の保護として有効にする．ブートローダはこの保護を外したうえで，`CONFIG_BOOTLOADER_WDT_ENABLE=y`（既定）なら**改めて 9000ms で有効にしたままアプリに渡す**．アプリが止める必要がある | [資料]＋実測 | IDF `bootloader_support/src/bootloader_init.c:70-93`，`bootloader/Kconfig.projbuild:306-309` |
+| RWDT（LP_WDT，RTC WDT） | ROM が起動時の保護として有効にする．ブートローダはこの保護を外したうえで，`CONFIG_BOOTLOADER_WDT_ENABLE=y`（既定）なら**改めて 9000ms で有効にしたままアプリに渡す**．アプリが止める必要がある | [確定] | IDF `bootloader_support/src/bootloader_init.c:70-93`，`bootloader/Kconfig.projbuild:306-309` |
 | MWDT0（TIMG0） | ROM の保護をブートローダが外す．アプリは触らなくてよい | [資料] | IDF `bootloader_init.c:95-99` |
 | MWDT1（TIMG1） | ブートローダは触らない．ROM が有効にするという記録は無い | [要確認] | — |
 | スーパー WDT（SWD） | ブートローダが自動給餌（auto-feed）を有効にして渡す．アプリは触らなくてよい | [資料] | IDF `bootloader_support/src/esp32p4/bootloader_esp32p4.c:89-94,134` |
 
-**実測（2026-12-05）**: 空の `main` で無限ループさせると，約 10 秒周期でリセットが
-繰り返された（アプリに渡ってからリセットまで約 9.3 秒）．リセット要因の表示は
-`rst:0x7 (HP_SYS_HP_WDT_RESET)` とブートローダの `CPU has been reset by WDT`．
-周期は RWDT の 9000ms と合うが，**表示だけではどの WDT かを断定できない**．
-フェーズ 1 で RWDT を止める処理を入れ，止めたときにリセットが消え，外すと戻ることで
-原因を確定させる．
+**実測で確定（2026-12-05，フェーズ 1）**: ブートローダから渡った後のリセットの
+原因は RWDT である．
+- RWDT を止める処理（`arch/riscv_gcc/esp32p4/esp32p4_init.c`）を入れると，
+  実機で 30 秒，エミュレータで 30 秒，リセットが起きない．
+- その処理だけを外した版（`-DESP32P4_KEEP_RWDT`）では，実機で約 10 秒ごと
+  （アプリに渡ってから約 9 秒），エミュレータで約 8 秒ごとにリセットが戻る．
+- **リセット要因の表示は実機とエミュレータで違う．** 実機は
+  `rst:0x7 (HP_SYS_HP_WDT_RESET)`，エミュレータは `rst:0x10 (CHIP_LP_WDT_RESET)`
+  （とログに `LP_WDT (RTC watchdog) expired`）．原因はどちらも RWDT で，
+  実機の表示名からは LP 側の WDT と読み取れないので注意．
 
 FMP3 はブートローダ側で `CONFIG_BOOTLOADER_WDT_ENABLE=n` にして RWDT を止めていた．
 本移植はブートローダを既定のまま使い，アプリで止める（止め損なえば 9 秒でリセット
@@ -147,18 +151,52 @@ MMU とキャッシュはブートローダがこの 2 本のために設定す�
   LP_AON の boot 番地は再起動をまたいで残るので，core1 が前回の番地へ飛ぶことがある．
   シングルコアの ATK2 でも core1 を止めておく必要がある．[資料] FMP3 stage6:154-221
 - **コンソール**: M5Stamp P4 の USB は USB-Serial/JTAG で，UART0 のピンは PC に
-  つながっていない．ブートローダのログは USB-Serial/JTAG に出す設定にした
-  （`CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y`）．アプリの出力先はフェーズ 1 で決める．
+  つながっていない．**ブートローダもアプリも USB-Serial/JTAG に出す**
+  （2026-12-05 決定．指示書の「UART0 に hello」から変更）．
+  - 出力は EP1 に 1 文字ずつ書き，`WR_DONE` で送る（`esp32p4_usj.c`）．
+    PC 側がポートを開いていないと FIFO が空かないので，待ちに上限を置いた．
+  - **チップをリセットすると USB が再接続（再列挙）され，その間（約 1 秒）に
+    書いた文字は失われる．** [確定] 実測: esptool の書き込み後リセットや RTS による
+    リセットの直後は，ROM のバナーもブートローダのログもアプリの最初の出力も
+    届かなかった．WDT によるリセットでは USB が切れず，ログは届いた．
+    そこで，アプリは USB の SOF フレーム番号（`USB_SERIAL_JTAG_FRAM_NUM_REG`，
+    1ms ごとに進む）が約 1000 進むまで待ってから出力する（上限つき）．
 
-## 6. トレースエンコーダ・7. esp-emulator
+## 6. トレースエンコーダ
 
-フェーズ 0 の調査範囲外．記録だけ残す．
+未調査（フェーズ 0〜1 の範囲外）．
 
-- esp-emulator: 2026-08-14 の評価（v0.39.0）では，P4 は 2nd stage ブートローダの
-  直後にバスフォルトが続出して使えなかった（`exshonda/fmp3_esp_idf_dev`
-  `.steering/20260814-esp-emulator-eval/README.md`）．`--skip-bootloader` は未検証．
-  2026-12-04 に v1.4.0 が出ているので，フェーズ 1 で入れ直して試す．
+## 7. esp-emulator
+
+**v1.4.0（2026-12-04）で，v1.x 用のイメージがアプリまで動いた．** [確定] 実測 2026-12-05
+（2026-08 に評価した v0.39.0 では，2nd stage ブートローダの直後で止まっていた）．
+
+- 内蔵の P4 ROM は v3.x（eco5）用で，v1.x 用のイメージは起動時に拒否される
+  （`esp32p4 image built for silicon v1.0..v1.99 but the loaded ROM serves v3.0..v3.99`）．
+  IDF の `esp-rom-elfs`（20241011）の `esp32p4_rev0_rom.elf` を `--rom` に，
+  esp-emulator の `tools/make-efuse.py --chip esp32p4 --chip-rev 1.3` で作った eFuse を
+  `--efuse` に渡すと動く（esp-emulator `docs/guides/CLI.md`
+  「ESP32-P4 images built for rev 0.x / 1.x silicon」）．
+- 入力はフラッシュ全体（0 番地から 16MB）のイメージ．`--skip-bootloader` / `--skip-rom` は
+  使わずに，実 ROM → 2nd stage bootloader → アプリの順で動いた．
+- アプリが USB-Serial/JTAG の EP1 に直接書いた出力は，`--console usb-jtag` を付けないと
+  表示されない（既定の `auto` ではブートローダのログしか見えなかった）．
+- エミュレータの eFuse ファイルは終了時に書き戻される．毎回作り直す．
+- 手順は `obj/obj_m5stamp_esp32p4_bringup/` の `make emu`．
+
+**実機との違い**（実機を正とする）
+
+| 項目 | 実機 | エミュレータ |
+|---|---|---|
+| ROM の版 | `esp32p4-eco2-20240710` | `esp32p4-20230811`（rev0 ROM ELF） |
+| RWDT によるリセットの要因表示 | `rst:0x7 (HP_SYS_HP_WDT_RESET)` | `rst:0x10 (CHIP_LP_WDT_RESET)` |
+| RWDT の周期（アプリに渡ってから） | 約 9 秒 | 約 8 秒 |
+| USB の SOF フレーム番号 | 進む（ホスト接続中） | 進まない（ホスト待ちは上限で抜ける） |
+| リセット直後の USB の再接続 | あり（約 1 秒，その間の出力は失われる） | なし |
+
+CLIC のしきい値とネストの再現度はフェーズ 2 で調べる．
 
 ## 更新履歴
 
 - 2026-12-05: フェーズ 0（1〜5 章）．
+- 2026-12-05: フェーズ 1（4 章の WDT を確定，5 章のコンソール，7 章のエミュレータ）．

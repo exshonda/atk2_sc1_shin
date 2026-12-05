@@ -42,16 +42,74 @@
  */
 
 /*
- *		ESP32-P4 立ち上げ用プログラム（フェーズ 0: 空の main）
+ *		ESP32-P4 立ち上げ用プログラム（フェーズ 1: 最小起動）
  *
- *  カーネルを含まない．スタートアップ・リンカスクリプト・イメージ作成
- *  （elf2image / merge-bin）の経路を確かめるためだけに使う．
+ *  カーネルを含まない．スタートアップ（gp/sp，.bss）・RWDT の停止・
+ *  USB-Serial/JTAG への文字出力を確かめる．
+ *
+ *  "hello" を出したあと無限ループし，生きていることが外から分かるように
+ *  一定回数ごとに "alive N" を出す．RWDT を止め損なっていれば，
+ *  約 10 秒でリセットされて ROM のバナーが再び出る．
  */
+#include <stdint.h>
+#include "esp32p4.h"
+
+/*
+ *  "alive" を出す間隔（ループの回数）
+ */
+#define ALIVE_INTERVAL		20000000U
+
+/*
+ *  .bss がゼロ埋めされていることの確認用
+ */
+static uint32_t	bss_check[4];
+
+/*
+ *  .data の初期値がロードされていることの確認用（ブートローダが
+ *  .data のセグメントを実行アドレスへコピーする．スタートアップはコピーしない）
+ */
+static volatile uint32_t	data_check[2] = { 0x12345678U, 0x9abcdef0U };
+
+static void
+put_dec(uint32_t v)
+{
+	char	buf[11];
+	int		i = 10;
+
+	buf[i] = '\0';
+	do {
+		buf[--i] = (char)('0' + v % 10U);
+		v /= 10U;
+	} while (v != 0U);
+	esp32p4_usj_puts(&buf[i]);
+}
 
 int
 main(void)
 {
+	volatile uint32_t	spin;
+	uint32_t			alive = 0U;
+	int					host;
+
+	/*
+	 *  USB の再接続が終わるのを待ってから出す（約 1 秒ぶんの SOF．
+	 *  ホストが居なければ上限で抜ける）
+	 */
+	host = esp32p4_usj_wait_host(1000U, 50000000U);
+
+	esp32p4_usj_puts("\nhello\n");
+	esp32p4_usj_puts(host ? "usb host: seen\n" : "usb host: not seen (timeout)\n");
+	esp32p4_usj_puts((bss_check[0] | bss_check[1] | bss_check[2] | bss_check[3]) == 0U
+						? "bss: zero\n" : "bss: NOT zero\n");
+	esp32p4_usj_puts((data_check[0] == 0x12345678U && data_check[1] == 0x9abcdef0U)
+						? "data: initialized\n" : "data: NOT initialized\n");
+
 	for (;;) {
+		for (spin = 0U; spin < ALIVE_INTERVAL; spin++) {
+		}
+		esp32p4_usj_puts("alive ");
+		put_dec(++alive);
+		esp32p4_usj_puts("\n");
 	}
 	return 0;
 }

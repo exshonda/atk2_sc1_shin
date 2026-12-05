@@ -30,7 +30,7 @@ BOOTDIR = $(TARGETDIR)/boot
 ARCHFLAGS = -march=rv32imafc_zicsr_zifencei -mabi=ilp32f -mcmodel=medany
 CFLAGS = $(ARCHFLAGS) -Os -g -Wall -Wextra -ffunction-sections -fdata-sections \
          -fno-common -fno-asynchronous-unwind-tables -ffreestanding \
-         -I$(CHIPDIR)/vendor/esp-idf/include
+         -I$(CHIPDIR) -I$(CHIPDIR)/vendor/esp-idf/include $(BRINGUP_CDEFS)
 LDFLAGS = $(ARCHFLAGS) -nostdlib -nostartfiles -T $(LDSCRIPT) \
           -Wl,--gc-sections -Wl,--orphan-handling=warn -Wl,-Map,$(OBJNAME).map
 
@@ -39,7 +39,8 @@ IMAGE_OPTS = --chip esp32p4 elf2image --flash-mode dio --flash-freq 80m \
              --flash-size 16MB --min-rev-full 100 --max-rev-full 199
 
 OBJDIR = objs
-OBJS = $(OBJDIR)/start.o $(OBJDIR)/esp32p4_app_desc.o $(OBJDIR)/bringup_main.o
+OBJS = $(OBJDIR)/start.o $(OBJDIR)/esp32p4_app_desc.o $(OBJDIR)/esp32p4_init.o \
+       $(OBJDIR)/esp32p4_usj.o $(OBJDIR)/bringup_main.o
 
 vpath %.S $(PRCDIR)
 vpath %.c $(CHIPDIR) $(TARGETDIR)/bringup
@@ -75,13 +76,42 @@ $(OBJNAME)_flash.bin: $(OBJNAME).bin $(BOOTDIR)/bootloader.bin $(BOOTDIR)/partit
 		0x8000 $(BOOTDIR)/partition-table.bin \
 		0x10000 $(OBJNAME).bin
 
+# esp-emulator 用: フラッシュ全体 (0 番地から 16MB) のイメージ
+# v1.x 用のイメージは rev0 の ROM ELF と v1.x の eFuse で動かす
+# コンソールは USB-Serial/JTAG (--console usb-jtag．auto だとアプリが
+# EP1 に直接書いた出力が表示されない)
+# (esp-emulator docs/guides/CLI.md "ESP32-P4 images built for rev 0.x / 1.x silicon")
+ESP_EMU ?= $(HOME)/tools/esp-emulator/bin-v1.4.0/esp-emu
+ESP_EMU_ROM ?= $(HOME)/.espressif/tools/esp-rom-elfs/20241011/esp32p4_rev0_rom.elf
+# esp-emulator リポジトリの tools/make-efuse.py (v1.4.0)
+ESP_EMU_MAKE_EFUSE ?= $(HOME)/tools/esp-emulator/tools/make-efuse.py
+ESP_EMU_CHIP_REV ?= 1.3
+EMU_TIMEOUT ?= 30s
+
+$(OBJNAME)_emu.bin: $(OBJNAME).bin $(BOOTDIR)/bootloader.bin $(BOOTDIR)/partition-table.bin
+	$(ESPTOOL) --chip esp32p4 merge-bin -o $@ --flash-mode dio --flash-freq 80m \
+		--flash-size 16MB --pad-to-size 16MB \
+		0x2000 $(BOOTDIR)/bootloader.bin \
+		0x8000 $(BOOTDIR)/partition-table.bin \
+		0x10000 $(OBJNAME).bin
+
+emu-image: $(OBJNAME)_emu.bin
+
+# eFuse (チップリビジョン) は毎回作り直す．エミュレータは終了時に eFuse の
+# 状態をこのファイルへ書き戻すので，前回の状態を持ち越さないため．
+emu: $(OBJNAME)_emu.bin
+	python3 -I $(ESP_EMU_MAKE_EFUSE) --chip esp32p4 --chip-rev $(ESP_EMU_CHIP_REV) -o emu.efuse
+	$(ESP_EMU) --chip esp32p4 --firmware $< --rom $(ESP_EMU_ROM) \
+		--efuse emu.efuse --console usb-jtag --timeout $(EMU_TIMEOUT)
+
 flash: $(OBJNAME)_flash.bin
 	$(ESPTOOL) --chip esp32p4 --port $(PORT) write-flash $(FLASH_IMAGE_OFFSET) $<
 
 clean:
 	rm -rf $(OBJDIR) $(OBJNAME) $(OBJNAME).bin $(OBJNAME)_flash.bin \
-		$(OBJNAME).map $(OBJNAME).sections $(OBJNAME).image-info
+		$(OBJNAME).map $(OBJNAME).sections $(OBJNAME).image-info \
+		$(OBJNAME)_emu.bin emu.efuse
 
-.PHONY: all flash clean
+.PHONY: all flash emu emu-image clean
 
 -include $(OBJDIR)/*.d
