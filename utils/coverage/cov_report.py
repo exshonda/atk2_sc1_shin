@@ -207,10 +207,19 @@ def decode_trace(elf_path, bin_path, instrs=()):
     (範囲外の関数から戻った直後の call で再び範囲外へ出る), エンコーダは
     その命令を報告せず, 次に範囲内に戻った所から同期パケットを出す
     (2026-12-06 実測. prc_support.S の C2ISR の後の call exit_isr2).
-    そこで, 範囲に戻った番地 A の直前の命令が call (jal/jalr) で, それが
-    範囲を出る直前に報告された命令でなければ, その call を 1 回実行した
-    ものとして数える (A へは, その call が積んだ戻り番地からしか戻れない).
-    数えた分は inferred に別に記録する.
+    そこで, 範囲を call (jal/jalr) で出るたびにその戻り番地を積んでおき
+    (影の戻り番地スタック), 範囲に戻った番地 A が
+      - 積んだ戻り番地なら: 普通の戻り (そこまで降ろす)
+      - そうでなく, A の直前の命令 X が call で, X そのものが積んだ戻り番地なら:
+        X に戻って X を報告されずに実行し, その戻りで A に来た. X を 1 回数える
+        (inferred に別に記録する)
+    とする. 最初の版 (フェーズ 5) は「X が範囲を出る直前に報告された命令で
+    なければ数える」だったが, AKTSP で gcov より多く数えた (実測: prc_support.S の
+    call call_protectionhk_main が 281 回中 42 回, call exit_isr2 が 1 回.
+    2026-12-06). 原因は, X (call) で範囲を出た後, 範囲の外の処理中に割込み・
+    例外が入って範囲内のトラップ処理を通ると「直前に報告された命令」が mret に
+    なり, X を報告済みと分からなくなるためと推定している. この版で全部一致した
+    (doc/esp32p4_notes.md 15.3 節).
     """
     elf = etrace_decode.Elf(elf_path)
     data = open(bin_path, 'rb').read()
@@ -223,6 +232,8 @@ def decode_trace(elf_path, bin_path, instrs=()):
         if a['addr'] + a['size'] == b['addr']:
             prev_ins[b['addr']] = a
     last = {'pc': None, 'at_exit': None}
+    calls = {i['addr']: i['addr'] + i['size'] for i in order if re.match(r'(c\.)?jalr?\b', i['text'])}
+    rstack = []                     # 範囲を call で出たときの戻り番地
 
     def on_pc(pc):
         counts[pc] += 1
@@ -241,18 +252,26 @@ def decode_trace(elf_path, bin_path, instrs=()):
         stats['packets'] += 1
         if prev is not None and p['index'] != (prev + 1) & 0xffff:
             stats['gaps'].append((prev, p['index']))
+            rstack.clear()
             kind_cache = dec._kind
             dec = CachedDecoder(elf, False, on_pc=on_pc)
             dec._kind = kind_cache
         prev = p['index']
         if p.get('format') == 3 and p.get('subformat') == 3 and p.get('qual_status'):
             last['at_exit'] = last['pc']          # 範囲を出る直前に報告された命令
+            if last['pc'] in calls:
+                rstack.append(calls[last['pc']])
+                del rstack[:-256]
         if p.get('format') == 3 and p.get('subformat') == 0 and dec.start_of_trace \
                 and last['at_exit'] is not None:
-            q = prev_ins.get(p['address'])
-            if q is not None and re.match(r'(c\.)?jalr?\b', q['text']) and last['at_exit'] != q['addr']:
+            a = p['address']
+            q = prev_ins.get(a)
+            if a in rstack:
+                del rstack[len(rstack) - 1 - rstack[::-1].index(a):]
+            elif q is not None and q['addr'] in calls and q['addr'] in rstack:
                 counts[q['addr']] += 1
                 inferred[q['addr']] += 1
+                del rstack[len(rstack) - 1 - rstack[::-1].index(q['addr']):]
             last['at_exit'] = None
         try:
             dec.packet(p)
