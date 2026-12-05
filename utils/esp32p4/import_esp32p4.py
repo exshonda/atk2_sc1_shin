@@ -59,6 +59,8 @@ FILES = [
     # core1 の状態の観測 (stall コード, PC の記録)
     (f'{_REG}/pmu_reg.h',                   'include/soc/pmu_reg.h'),
     (f'{_REG}/assist_debug_reg.h',          'include/soc/assist_debug_reg.h'),
+    # トレースエンコーダ (HP コア)
+    (f'{_REG}/trace_reg.h',                 'include/soc/trace_reg.h'),
 ]
 LICENSE_SRC = 'LICENSE'
 
