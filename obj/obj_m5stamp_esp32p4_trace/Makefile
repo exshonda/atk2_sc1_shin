@@ -21,7 +21,7 @@ CROSS = $(TOOLCHAIN_BIN)/riscv32-esp-elf-
 CC = $(CROSS)gcc
 OBJDUMP = $(CROSS)objdump
 SIZE = $(CROSS)size
-ESPTOOL ?= esptool
+ESPTOOL ?= $(HOME)/.espressif/python_env/idf6.1_py3.12_env/bin/python -m esptool
 PORT ?= /dev/ttyACM0
 
 OBJNAME = trace

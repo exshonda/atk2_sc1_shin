@@ -26,7 +26,7 @@ CC = $(CROSS)gcc
 OBJDUMP = $(CROSS)objdump
 SIZE = $(CROSS)size
 GCOV_TOOL = $(CROSS)gcov
-ESPTOOL ?= esptool
+ESPTOOL ?= $(HOME)/.espressif/python_env/idf6.1_py3.12_env/bin/python -m esptool
 PYTHON ?= python3
 PORT ?= /dev/ttyACM0
 

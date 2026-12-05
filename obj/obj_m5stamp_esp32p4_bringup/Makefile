@@ -22,7 +22,7 @@ CROSS = $(TOOLCHAIN_BIN)/riscv32-esp-elf-
 CC = $(CROSS)gcc
 OBJDUMP = $(CROSS)objdump
 SIZE = $(CROSS)size
-ESPTOOL ?= esptool
+ESPTOOL ?= $(HOME)/.espressif/python_env/idf6.1_py3.12_env/bin/python -m esptool
 PORT ?= /dev/ttyACM0
 
 # 試験プログラムの選択 (bringup_main: フェーズ 2，phase3_probe: フェーズ 3 の事前確認)
