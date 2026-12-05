@@ -55,7 +55,9 @@ OpenOCD を対象のボードにつないで起動しておく (Tcl ポートを
      再開する. 以後, 別スレッドでトレースのバッファを追いかけて読む
      (trace_ocd.py の Streamer)
   4. スクリプト (--script) に従ってコマンドを送る
-  5. OpenOCD で止め, トレースを止めて残りを読み, gcov のカウンタを読む
+  5. OpenOCD で止め, その時点のレジスタ (pc, mtvec, mcause, mepc, mtval, mstatus) と
+     --peek のシンボルの値を run.json の halt_regs / halt_mem に記録し,
+     トレースを止めて残りを読み, gcov のカウンタを読む
      (gcov_from_mem.py) → 再開する. 止めてから両方を読むので, トレースと
      gcov は同じ瞬間までの値になる
   6. 出力ディレクトリに, 結果の解析に要るものをすべて置く:
@@ -237,6 +239,7 @@ def main():
     ap.add_argument('--interval', type=float, default=0.5, help='トレースを読む間隔 (秒)')
     ap.add_argument('--no-trace', action='store_true', help='トレースを取らない (比較用)')
     ap.add_argument('--tail', type=float, default=0.5, help='スクリプトの後に待つ秒数')
+    ap.add_argument('--peek', default='', help='止めたときに 1 語読むシンボル (カンマ区切り. run.json の halt_mem)')
     args = ap.parse_args()
 
     build = os.path.abspath(args.build)
@@ -250,7 +253,8 @@ def main():
         print(f'{args.port} を他のプロセス ({users}) が開いている', file=sys.stderr)
         return 2
     sess = cov_session.CovSession(args.openocd, elf, args.out, args.usb_serial,
-                                  trace=not args.no_trace, interval=args.interval)
+                                  trace=not args.no_trace, interval=args.interval,
+                                  peek=[x for x in args.peek.split(',') if x])
     try:
         sess.prepare()
     except cov_session.CovError as e:

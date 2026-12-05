@@ -126,7 +126,7 @@ class StreamThread(threading.Thread):
 
 class CovSession:
     def __init__(self, openocd, elf, out, expect_mac, trace=True, interval=0.5,
-                 gcno_dir=None, reset_tries=3):
+                 gcno_dir=None, reset_tries=3, peek=()):
         self.hostport = openocd
         self.elf = os.path.abspath(elf)
         self.lst = self.elf + '.lst'
@@ -136,6 +136,7 @@ class CovSession:
         self.trace = trace
         self.interval = interval
         self.reset_tries = reset_tries
+        self.peek = list(peek)       # 止めたときに 1 語読むシンボル (run.json の halt_mem)
         self.stream = None
         self.t0 = time.time()
         self.run = {}
@@ -240,6 +241,7 @@ class CovSession:
         if ocd.state() != 'halted':
             raise CovError('halt できなかった')
         self.mark('halt')
+        self.record_halt_state()
         if self.stream is not None:
             meta = self.stream.finish()
             self.stream = None
@@ -261,6 +263,28 @@ class CovSession:
         if resume:
             ocd.cmd('resume')
         return ok
+
+    HALT_REGS = ('pc', 'mtvec', 'mcause', 'mepc', 'mtval', 'mstatus')
+
+    def record_halt_state(self):
+        """止めた時点の CPU のレジスタと, --peek のシンボルの値を run.json に残す
+        (戻らない経路 (例外で止まったまま等) の判定に使う)"""
+        regs = {}
+        for r in self.HALT_REGS:
+            v = self.ocd.cmd(f'reg {r}').split(':')[-1].strip()
+            try:
+                regs[r] = int(v, 16)
+            except ValueError:
+                regs[r] = v
+        self.run['halt_regs'] = regs
+        if self.peek:
+            syms = trace_ocd.Elf(self.elf).symbols
+            mem = {}
+            for name in self.peek:
+                if name not in syms:
+                    raise CovError(f'--peek: {name} が ELF に無い')
+                mem[name] = self.ocd.r32(syms[name])
+            self.run['halt_mem'] = mem
 
     def abort(self):
         if self.stream is not None and self.stream.is_alive():
