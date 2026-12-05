@@ -144,12 +144,19 @@ def run(args, output_dir: Optional[str] = None):
         include_dirs = [output_dir] + include_dirs
     else:
         include_dirs = ["."] + include_dirs
-    outputs = tf_engine.run(
+    outputs, error_count = tf_engine.run_ex(
         list(args.trb_file_names),
         context=context,
         include_dirs=include_dirs,
         builtins=extra_builtins,
     )
+    # $ERROR$ (検査エラー) があれば，出力ファイルを GenFile に渡す前に
+    # 非 0 で終了する．GenFile は cfg.py の GenFile.output() で初めて
+    # ファイルを書くので，ここで抜ければ何も書かれず (Os_Lcfg.c / offset.h 等が
+    # 「成功したように」残らず)，Makefile も Os_Lcfg.timestamp を作らない．
+    if error_count:
+        sys.exit(f"error: pass 3: {error_count} error(s) reported by template")
+
     # 8. 出力
     for fname, text in outputs.items():
         if not fname:

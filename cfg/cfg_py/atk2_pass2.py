@@ -70,11 +70,18 @@ def run(args, output_dir: Optional[str] = None):
 
     # 6. .tf テンプレート評価
     include_dirs = list(args.include_directories or [])
-    outputs = tf_engine.run(
+    outputs, error_count = tf_engine.run_ex(
         list(args.trb_file_names),
         context=context,
         include_dirs=include_dirs,
     )
+
+    # $ERROR$ (検査エラー) があれば，出力ファイルを GenFile に渡す前に
+    # 非 0 で終了する．GenFile は cfg.py の GenFile.output() で初めて
+    # ファイルを書くので，ここで抜ければ何も書かれず (Os_Lcfg.c / offset.h 等が
+    # 「成功したように」残らず)，Makefile も Os_Lcfg.timestamp を作らない．
+    if error_count:
+        sys.exit(f"error: pass 2: {error_count} error(s) reported by template")
 
     # 7. 出力ファイルを GenFile に流し込む
     # 末尾 '\n' は tf_eval.switch_file が C++ 同様に管理する．

@@ -147,6 +147,23 @@ cd cfg/cfg_py
 pytest -v
 ```
 
+## .tf の `$ERROR$` と終了コード
+
+pass2 / pass3 で .tf テンプレートが `$ERROR$` を出した場合 (kernel_check.tf のスタック
+アライン検査，genoffset.tf の `value check ... failed` など)，または `$DIE()` で中断した場合，
+`cfg.py` は標準エラーに `error:` を出して **終了コード 1 で終わり**，出力ファイル
+(`Os_Lcfg.c` / `Os_Lcfg.h` / `Os_Cfg_tmp.h` / `offset.h` など) を一切書かない
+(書き出しは `GenFile.output()` で行うが，その前に終了するため)．Makefile は
+`Os_Lcfg.timestamp` を cfg 成功後にしか作らないので，失敗した pass2 の後に
+古い生成物が「新しい」ことになることもない．`$WARNING$` は標準エラーに出るだけで，
+終了コードにも出力にも影響しない．
+
+以前は `tf_engine.run()` が数えていた `error_count` を呼び出し側が捨てており，
+検査エラーでも終了コード 0 でビルドが通っていた．現在は `tf_engine.run_ex()` が
+`(出力, エラー数)` を返し，`atk2_pass2.py` / `atk2_pass3.py` がそれを見る
+(`run()` は互換のため出力だけを返す)．pass1 は .tf を使わないので対象外．
+回帰テストは `tests/test_error_exit.py`．
+
 ## 必要なパッケージ
 
 | パッケージ | 用途 | 備考 |
