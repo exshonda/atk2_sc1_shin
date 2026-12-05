@@ -1,0 +1,36 @@
+#
+#  ATK2 M5Stamp P4: CPU exception path test (phase 7)
+#  exc_test.arxml is generated from this file:
+#    cd target/m5stamp_esp32p4_gcc/exc_test && python3 ../../../utils/abrex/abrex.py exc_test.yaml
+#  Booleans are quoted: utils/abrex/abrex.py writes an unquoted YAML boolean
+#  as "True"/"False", which cfg rejects ("must be boolean type").
+#
+Ecuc:
+  Os:
+    OsInclude:
+      OsIncludeFileName: exc_test.h
+    AppMode1:
+      DefinitionRef: OsAppMode
+    OsOS:
+      OsStackMonitoring: "true"
+      OsUseGetServiceId: "false"
+      OsUseParameterAccess: "false"
+      OsScalabilityClass: SC1
+      OsStatus: EXTENDED
+      OsHooks:
+        OsErrorHook: "false"
+        OsPostTaskHook: "false"
+        OsPreTaskHook: "false"
+        OsProtectionHook: "true"
+        OsShutdownHook: "true"
+        OsStartupHook: "true"
+      OsHookStack:
+        OsHookStackSize: 1024
+    MainTask:
+      DefinitionRef: OsTask
+      OsTaskActivation: 1
+      OsTaskPriority: 1
+      OsTaskStackSize: 1024
+      OsTaskSchedule: FULL
+      OsTaskAutostart:
+        OsTaskAppModeRef: /Ecuc/Os/AppMode1
