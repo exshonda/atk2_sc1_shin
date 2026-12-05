@@ -110,24 +110,24 @@ chip_clic_line_config(uint32 line, uint32 level)
 
 /*
  *  CLIC の線の割込みの許可と禁止
- *  IP（保留）は書き込むと要求を立てられるので，0 を書く（レベル検出の
- *  線では，要求が続いていればハードウェアがすぐに立て直す）
+ *  IE のバイト（BYTE_CLIC_INT_IE_REG）だけを書き，保留（IP）には触れない．
+ *  以前はワードの読み書きで IP を 0 にしていたが，それではエッジ検出の線で
+ *  禁止中に立った要求が許可（EnableInterruptSource）で消え，ISR が
+ *  起動しなかった（AKTSP の DisableInterruptSource_nml_1/2 で検出．
+ *  doc/esp32p4_notes.md 11 章）．レベル検出の線の IP は入力に従うので，
+ *  どちらの書き方でも変わらない．
  */
 LOCAL_INLINE void
 chip_clic_line_enable(uint32 line)
 {
-	uint32	val = REG_READ(CLIC_INT_CTRL_REG(line));
-
-	REG_WRITE(CLIC_INT_CTRL_REG(line), (val & ~CLIC_INT_IP) | CLIC_INT_IE);
+	*((volatile uint8 *) BYTE_CLIC_INT_IE_REG(line)) = 1U;
 }
 
 LOCAL_INLINE void
 chip_clic_line_disable(uint32 line)
 {
-	uint32	val = REG_READ(CLIC_INT_CTRL_REG(line));
-
-	REG_WRITE(CLIC_INT_CTRL_REG(line), val & ~(CLIC_INT_IP | CLIC_INT_IE));
-	(void) REG_READ(CLIC_INT_CTRL_REG(line));
+	*((volatile uint8 *) BYTE_CLIC_INT_IE_REG(line)) = 0U;
+	(void) *((volatile uint8 *) BYTE_CLIC_INT_IE_REG(line));
 }
 
 /*
