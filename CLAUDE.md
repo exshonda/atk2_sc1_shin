@@ -29,7 +29,8 @@ User-facing documentation (Japanese) is in:
 - [arch/riscv_gcc/common/README.md](arch/riscv_gcc/common/README.md) — RISC-V/CLIC PRC layer and its interface to the chip layer
 - [arch/riscv_gcc/esp32p4/README.md](arch/riscv_gcc/esp32p4/README.md) — ESP32-P4 chip layer (INTNO = interrupt-matrix source, CLIC lines assigned statically by cfg)
 - [target/m5stamp_esp32p4_gcc/README.md](target/m5stamp_esp32p4_gcc/README.md) — M5Stamp P4 board
-- [doc/esp32p4_notes.md](doc/esp32p4_notes.md) — ESP32-P4 hardware facts confirmed on hardware (CLIC threshold rule, wfi/mret behaviour, core1, SYSTIMER)
+- [doc/esp32p4_notes.md](doc/esp32p4_notes.md) — ESP32-P4 hardware facts confirmed on hardware (CLIC threshold rule, wfi/mret behaviour, core1, SYSTIMER, trace encoder, OpenOCD, gcov)
+- [arch/riscv_gcc/esp32p4/coverage/README.md](arch/riscv_gcc/esp32p4/coverage/README.md) — ATK2 coverage on ESP32-P4: C via gcov, assembly via the trace encoder driven from OpenOCD; merging runs/builds
 - [cfg/cfg_py/README.md](cfg/cfg_py/README.md) — cfg Python port
 
 Read those before guessing. Source-level docs in `doc/` describe the original ATK2 SC1 kernel.
@@ -244,6 +245,10 @@ Everything under "HSB RH850F1K (ccrh)" below applies here too (same toolchain, s
   - **cfg_py は `.tf` の `$ERROR$` で終了コード 0 を返す**（pass2/pass3 の検査が失敗してもビルドが通る．全ターゲット共通の現行バグ．cfg_py は未修正）．`obj/obj_m5stamp_esp32p4/Makefile` は cfg の標準エラーに `error:` が出たら失敗にしている
   - 実機のログ: `/dev/ttyACM0`（USB-Serial/JTAG）．開く前に `fuser` で他の読み手がいないことを確かめる．リセット直後の約 1 秒は USB の再接続で出力が失われる
   - 詳細は [`doc/esp32p4_notes.md`](doc/esp32p4_notes.md)，[`target/m5stamp_esp32p4_gcc/README.md`](target/m5stamp_esp32p4_gcc/README.md)
+  - **フェーズ 5（実機カバレッジ）完了**: C は gcov（`-O2`，行・分岐・条件），アセンブリ（`start.S`，`prc_support.S`）はトレースエンコーダで命令カバレッジ．`obj/obj_m5stamp_esp32p4_cov/`，`arch/riscv_gcc/esp32p4/coverage/`（`Makefile.cov` を build ディレクトリの Makefile 末尾で include），`utils/esp32p4/{trace_ocd,cov_run}.py`，`utils/coverage/cov_report.py`（複数の実行・ビルドを足し合わせる）．トレースの操作・読み出しも gcov の読み出しも OpenOCD から行い，ターゲット側のコードは要らない
+    - チップ依存部のリンカスクリプトは `.text.start` と `.text.prc_asm.*`（`prc_support.S` の節）を `.text` の先頭にまとめ `__asm_text_start/end` で囲む．トレースのフィルタの範囲
+    - OpenOCD は既定の 2 コアの設定で使う（`ESP_ONLYCPU=1` の下でトレースが詰まった．復旧は RWDT によるチップ全体のリセット `trace_ocd.py chip-reset`）．OpenOCD は examine で core1 のリセットを解除するので，OpenOCD でリセットした起動では `core1: was running at boot` になる
+    - 範囲外から戻ってすぐ範囲外へ出る 1 命令の call はトレースに出ない（`cov_report.py` が推定で数える）．詳細は [`arch/riscv_gcc/esp32p4/coverage/README.md`](arch/riscv_gcc/esp32p4/coverage/README.md) と notes 13 章
 - RH850 で GCC (v850-elf 16.2) による gcov カバレッジ取得 **(HSB RH850F1K で実機確認済み; F1KM-S1 は実機で 3 分動かしてカウンタ読出しまで確認，UART 経由の回数照合は未実施)**
   - CC-RH には計装オプションが無く，CS+ のカバレッジはシミュレータ専用のため GCC でビルドして測る
   - ツール一式は `arch/v850_gcc/gcov/` (`Makefile.gcov` を build ディレクトリの Makefile 末尾で include)

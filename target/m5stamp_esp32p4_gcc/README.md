@@ -105,6 +105,16 @@ C1ISR を足すときはレベル 3〜7 にする．
 - `main` から `StartOS` と StartupHook までは，リンカスクリプトの `_kernel_stack`
   （8KB）を使う．タスクが動き始めた後は使わない．
 
+## カバレッジ（C は gcov，アセンブリはトレース）
+
+`obj/obj_m5stamp_esp32p4_cov/` で sample1 を計装してビルドし，OpenOCD とシリアルを
+使って実行・計測する．手順・レポートの読み方・テストスイートへの適用は
+[`arch/riscv_gcc/esp32p4/coverage/README.md`](../../arch/riscv_gcc/esp32p4/coverage/README.md)．
+ターゲット依存部が持つのは，`COV_DUMP_AT_EXIT=true` のときに `target_exit()` から
+`gcov_dump()` を呼ぶ部分（USB-Serial/JTAG へのダンプ．保険）だけ．
+gcov の試験プログラムは `gcov_test/`（`obj/obj_m5stamp_esp32p4_gcov_test/`），
+トレースエンコーダの実験プログラムは `trace/`（`obj/obj_m5stamp_esp32p4_trace/`）．
+
 ## 立ち上げ用プログラム（`bringup/`，カーネルなし）
 
 CLIC・割込みマトリクス・SYSTIMER の挙動を確かめる試験プログラム
@@ -134,7 +144,7 @@ T4 ticks=1000 systimer_ms=999      以後 1 秒ごと（1ms 周期の割込み 1
 
 - コンパイラ: riscv32-esp-elf GCC（既定は `~/.espressif` の esp-14.2.0_20260121．
   `TOOLCHAIN_BIN` で変えられる）
-- esptool: pip の `esptool`（`ESPTOOL` で変えられる）
+- esptool: 既定は `~/.espressif/python_env/idf6.1_py3.12_env` の Python の `-m esptool`（`ESPTOOL` で変えられる．フェーズ 5 で sample1 の build ディレクトリと既定をそろえた）
 - esp-emulator: v1.4.0 以降（`ESP_EMU`）．v1.x 用のイメージなので，IDF の
   `esp-rom-elfs` の rev0 ROM（`ESP_EMU_ROM`）と，esp-emulator の
   `tools/make-efuse.py`（`ESP_EMU_MAKE_EFUSE`）で作る v1.3 の eFuse を使う．
