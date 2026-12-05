@@ -66,6 +66,14 @@ INCLUDES := $(INCLUDES) -I$(PRCDIR) -I$(SRCDIR)/arch/$(TOOL)
 COPTS    := $(COPTS) -fno-common -ffunction-sections -fdata-sections \
             -fno-asynchronous-unwind-tables -ffreestanding
 LDFLAGS  := -nostdlib -nostartfiles $(LDFLAGS) -Wl,--gc-sections
+#
+#  pass3 の kernel_check.tf は kernel_ostk（非タスクコンテキスト用スタックの
+#  先頭番地）を PEEK する．prc_support.S が kernel_ostk を参照するのは
+#  スタックモニタリングが有効なときだけなので，無効だと --gc-sections で
+#  消え，pass3 が "non-value is referred" で止まっていた（AKTSP の
+#  modistarc で検出）．未使用でも残す．
+#
+LDFLAGS  := $(LDFLAGS) -Wl,--undefined=kernel_ostk
 LIBS     := $(LIBS) -lgcc
 
 #
