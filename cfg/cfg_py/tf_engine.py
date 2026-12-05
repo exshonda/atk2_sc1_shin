@@ -75,6 +75,19 @@ def run(template_paths: List[str],
         include_dirs: Optional[List[str]] = None,
         builtins: Optional[Dict[str, Any]] = None,
         ) -> Dict[str, str]:
+    """run_ex() の出力ファイルだけを返す互換ラッパ (エラー数は捨てる)．
+
+    ビルドに使う呼び出し側 (atk2_pass2 / atk2_pass3) は必ず run_ex() を使い，
+    エラー数を見ること．
+    """
+    return run_ex(template_paths, context, include_dirs, builtins)[0]
+
+
+def run_ex(template_paths: List[str],
+           context: Optional[Dict[str, Any]] = None,
+           include_dirs: Optional[List[str]] = None,
+           builtins: Optional[Dict[str, Any]] = None,
+           ) -> "tuple[Dict[str, str], int]":
     """指定された .tf テンプレート群を評価する．
 
     template_paths: 入力テンプレートファイル (順次読まれ連結評価される)
@@ -82,7 +95,9 @@ def run(template_paths: List[str],
     include_dirs: $INCLUDE 検索ディレクトリ
     builtins: ビルトイン関数の差し替え (省略時は tf_builtin.BUILTINS)
 
-    戻り値: {file_name: text}．`""` キーは default 出力 (= $FILE 切替前)．
+    戻り値: ({file_name: text}, error_count)．`""` キーは default 出力
+    (= $FILE 切替前)．error_count は $ERROR$ の発生数に，$DIE() による
+    中断 (致命的エラー) を 1 件として足した値．$WARNING$ は数えない．
     """
     ctx = Context(builtins=builtins if builtins is not None else BUILTINS)
     if context:
@@ -103,8 +118,9 @@ def run(template_paths: List[str],
             exec_document(doc, ctx)
         except DieTerminate as e:
             print(f"[tf_engine] DIE: {e}", file=ctx.stderr)
+            ctx.error_count += 1
             break
-    return ctx.all_outputs()
+    return ctx.all_outputs(), ctx.error_count
 
 
 def _dirname_or_dot(path: str) -> str:
