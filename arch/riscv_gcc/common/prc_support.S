@@ -545,6 +545,13 @@ exc_entry:
 	la		t2, prc_exc_mtval
 	sw		t3, 0(t2)
 
+	/*
+	 *  例外のネストを許す（チップ依存．ESP32-P4 は例外の処理中の印
+	 *  MEXSTATUS.EXPT_VLD を消さないと，フックの中の例外でロックアップする）．
+	 *  mepc / mcause / mtval は保存した（t1 = mcause は残る）
+	 */
+	chip_exc_allow_nest t2
+
 	/* カーネルの起動前の例外は無限ループ */
 	la		t2, kerflg
 	lbu		t2, 0(t2)
@@ -862,6 +869,12 @@ stack_change_and_call_func_2:
  *  同じく，mcause.mpil = 0，mpie = 0，mpp = M にして mret で抜け，
  *  mil を 0，MIE = 0 にしてから，初期スタックで main を呼ぶ
  *  （doc/esp32p4_notes.md 8 章 E3）．
+ *  CPU 例外の処理中（mcause の割込みビットが 0）からのシャットダウンでは，
+ *  ESP32-P4 は mret で mil を mcause.mpil に戻さなかった（C1ISR の中の
+ *  例外の後，次のテストの割込みが入らなかった．11 章）．割込みビットを
+ *  1 にして，割込みからの復帰として mret する．その mret では例外の処理中の
+ *  印（ESP32-P4 の MEXSTATUS.EXPT_VLD）が消えず，次の例外でロックアップした
+ *  ので，先に chip_exc_allow_nest で消す．
  */
 	.section .text.kernel_return_main, "ax"
 	.balign	4
@@ -869,10 +882,11 @@ stack_change_and_call_func_2:
 	.type	return_main, @function
 return_main:
 	csrci	mstatus, MSTATUS_MIE
+	chip_exc_allow_nest t0
 	csrr	t0, mcause
 	li		t1, ~(MCAUSE_MPIL_MASK | MCAUSE_MPIE)
 	and		t0, t0, t1
-	li		t1, MCAUSE_MPP_M
+	li		t1, MCAUSE_MPP_M | MCAUSE_INTERRUPT
 	or		t0, t0, t1
 	csrw	mcause, t0
 	li		t0, MSTATUS_MPIE

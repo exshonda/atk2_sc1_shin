@@ -63,3 +63,34 @@
 	sw		\rv, 0(\rt)
 	lw		\rv, 0(\rt)
 	.endm
+
+/*
+ *  CPU 例外の処理中の印を消す（例外処理のネストを許す）
+ *    rt: 作業用．壊す．t6 と mepc / mcause も壊す（呼ぶ前に保存しておくこと）
+ *
+ *  ESP32-P4 の HP コアは，例外を受け付けると MEXSTATUS（CSR 0x7E1）の
+ *  EXPT_VLD（bit5）を 1 にし，例外からの復帰の mret で 0 に戻す．
+ *  EXPT_VLD = 1 のまま次の例外が起きると，CPU はロックアップして止まる
+ *  （IDF の RESET_REASON_CPU_LOCKUP の説明「exception inside the exception
+ *  handler」）．EXPT_VLD は csrc では消えなかった（実測 2026-12-06）．
+ *  そこで，mepc を直後の命令にし，mcause を「例外，mpie = 0，mpp = M」
+ *  にして mret する．MIE = 0 のまま，特権モードと mil も変えずに，例外の
+ *  処理中でない状態になる（mpil は例外を受け付けたときの mil のまま）．
+ *  doc/esp32p4_notes.md 11 章．
+ */
+	.macro	chip_exc_allow_nest rt
+	csrr	\rt, mcause
+	li		t6, ~(0x80000000 | 0x08000000)	/* 割込みビットと mpie を 0 */
+	and		\rt, \rt, t6
+	li		t6, 0x30000000					/* mpp = M */
+	or		\rt, \rt, t6
+	csrw	mcause, \rt
+	li		\rt, 0x00000080					/* mstatus.MPIE = 0 */
+	csrc	mstatus, \rt
+	li		\rt, 0x00001800					/* mstatus.MPP = M */
+	csrs	mstatus, \rt
+	la		\rt, 9001f
+	csrw	mepc, \rt
+	mret
+9001:
+	.endm

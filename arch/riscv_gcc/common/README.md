@@ -86,6 +86,7 @@ RISC-V RV32（CLIC つき，M モードだけ）に共通の処理を置く．**
 | 名前 | 内容 |
 |---|---|
 | `chip_set_thresh rv, rt` | しきい値（`rv` の 8bit 値）を書き，効くまで待つ．`rv` と `rt` は壊してよい |
+| `chip_exc_allow_nest rt` | CPU 例外の入口（`mepc` / `mcause` / `mtval` を保存した後）と `return_main` で呼ぶ．例外の処理中でも次の例外を受け付けられる状態にする．`rt`，`t6`，`mepc`，`mcause` を壊す．ESP32-P4 は `MEXSTATUS.EXPT_VLD` を `mret` で消す（消さないと，フックの中の例外でロックアップする）．標準の RISC-V では空でよい |
 
 ### cfg のテンプレート（`chip.tf`．`target.tf` から `prc.tf` より前に取り込む）
 
