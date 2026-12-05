@@ -1,0 +1,17 @@
+This directory contains files copied from ESP-IDF
+(https://github.com/espressif/esp-idf), tag v5.5.4,
+commit 735507283d5b2f9fb363a1901172dbd9e847945d.
+
+  esp-idf/include/   register definition headers for ESP32-P4 (chip revision v1.x)
+  esp-idf/LICENSE    the Apache License, Version 2.0, under which they are distributed
+  esp-idf/MANIFEST   source path and SHA-256 of each copied file
+
+Copyright Espressif Systems (Shanghai) CO LTD and contributors.
+The files are unmodified. They are licensed under the Apache License,
+Version 2.0 (see esp-idf/LICENSE), not under the TOPPERS license.
+
+Do not edit them by hand. Re-import with:
+
+  python3 utils/esp32p4/import_esp32p4.py --idf <ESP-IDF clone at v5.5.4>
+
+and verify with --check.

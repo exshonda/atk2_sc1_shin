@@ -1,0 +1,8 @@
+ESP-IDF:     v5.5.4 (735507283d5b2f9fb363a1901172dbd9e847945d)
+toolchain:   riscv32-esp-elf esp-14.2.0_20260121 (14.2.0)
+chip:        ESP32-P4 rev v1.x (CONFIG_ESP32P4_SELECTS_REV_LESS_V3, REV_MIN_100)
+flash:       0x2000 bootloader.bin, 0x8000 partition-table.bin, 0x10000 app
+rom_index assert: live (assert(rom_index == 2) is compiled in)
+
+65dbd527e4eafdc4062664c5734db3ec46e70f01959f5a7a588266732c880d1a  bootloader.bin
+a482eb8745d8b140f15662bcfd64abf5c9c666b00d586d985a28b1a960c5c1fc  partition-table.bin

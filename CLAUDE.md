@@ -4,12 +4,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-TOPPERS/ATK2 (AUTOSAR Kernel Version 2, SC1) ported from the original Nios2 distribution to **four targets**:
+TOPPERS/ATK2 (AUTOSAR Kernel Version 2, SC1) ported from the original Nios2 distribution to **five targets**:
 
 - **STMicroelectronics NUCLEO-H563ZI** (STM32H563ZI, Cortex-M33) — original ARM port; built with arm-none-eabi-gcc.
 - **Renesas EK-RA6M5** (R7FA6M5BH, Cortex-M33) — second port; built with ATfE clang 21.1.1 + Renesas FSP 6.4.0.
 - **HSB RH850F1K** (R7F701581, RH850 G3KH) — brought over from the ATK2-SC1 1.4.2 RH850 port (`../atk2_sc1_f1k`) with sources unchanged; built with Renesas CC-RH V2.08.00 under **Cygwin** make.
 - **RH850/F1KM-S1** (R7F701684, RH850 G3KH) — derived from the F1K target (clock tree, RLIN32 log output, TAUB hardware counter); same CC-RH + Cygwin toolchain. Verified running on hardware.
+- **M5Stamp P4** (ESP32-P4 rev v1.3, HP core0, RISC-V RV32IMAFC + CLIC, single core) — built with riscv32-esp-elf GCC 14.2 (`~/.espressif`), all code in L2MEM behind the ESP-IDF v5.5.4 2nd stage bootloader (binary in `target/m5stamp_esp32p4_gcc/boot/`); no ESP-IDF code linked. sample1 verified on hardware (Linux host, `/dev/ttyACM0`).
 
 The Nios2 target has been **removed** from this tree. The dispatcher and ARM port were modeled on TOPPERS/ASP3.
 
@@ -25,6 +26,11 @@ User-facing documentation (Japanese) is in:
 - [target/rh850f1kms1_ccrh/README.md](target/rh850f1kms1_ccrh/README.md) — RH850/F1KM-S1 (CC-RH)
 - [target/rh850f1kms1_gcc/README.md](target/rh850f1kms1_gcc/README.md) — RH850/F1KM-S1 (GCC; boots on hardware and gcov counters read back via CS+ MCP, UART not checked yet)
 - [arch/v850_gcc/gcov/README.md](arch/v850_gcc/gcov/README.md) — gcov coverage on RH850 with GCC 16.2 (toolchain build, instrumentation, counter readout via debugger or UART)
+- [arch/riscv_gcc/common/README.md](arch/riscv_gcc/common/README.md) — RISC-V/CLIC PRC layer and its interface to the chip layer
+- [arch/riscv_gcc/esp32p4/README.md](arch/riscv_gcc/esp32p4/README.md) — ESP32-P4 chip layer (INTNO = interrupt-matrix source, CLIC lines assigned statically by cfg)
+- [target/m5stamp_esp32p4_gcc/README.md](target/m5stamp_esp32p4_gcc/README.md) — M5Stamp P4 board
+- [doc/esp32p4_notes.md](doc/esp32p4_notes.md) — ESP32-P4 hardware facts confirmed on hardware (CLIC threshold rule, wfi/mret behaviour, core1, SYSTIMER, trace encoder, OpenOCD, gcov)
+- [arch/riscv_gcc/esp32p4/coverage/README.md](arch/riscv_gcc/esp32p4/coverage/README.md) — ATK2 coverage on ESP32-P4: C via gcov, assembly via the trace encoder driven from OpenOCD; merging runs/builds
 - [cfg/cfg_py/README.md](cfg/cfg_py/README.md) — cfg Python port
 
 Read those before guessing. Source-level docs in `doc/` describe the original ATK2 SC1 kernel.
@@ -134,17 +140,17 @@ XSD files (`AUTOSAR_4-0-3_STRICT.xsd`, `xml.xsd`) that shipped with the C++ buil
 
 The kernel is layered (innermost → outermost). PRC sources live exclusively in `arch/arm_m_gcc/common/` and are reused by both targets — the LLVM target picks them up via vpath instead of duplicating:
 
-| Layer | NUCLEO-H563ZI (gcc) | EK-RA6M5 (llvm) | HSB RH850F1K (ccrh) |
-|---|---|---|---|
-| Generic SC1 kernel | `kernel/` (unmodified TOPPERS/ATK2 SC1 1.4.2) | (same) | (same) |
-| System modules | `sysmod/` (banner, syslog, serial) + `library/` | (same) | (same) |
-| Processor (CPU) sources | `arch/arm_m_gcc/common/` | (same; vpath from `arch/arm_m_llvm/common/Makefile.prc`) | `arch/v850_ccrh/` (asm, `prc_tool.c`) over `arch/v850_gcc/` (C sources) |
-| Processor (CPU) toolchain glue | `arch/arm_m_gcc/common/Makefile.prc` | `arch/arm_m_llvm/common/Makefile.prc` | `arch/v850_ccrh/Makefile.prc` |
-| AUTOSAR Compiler abstraction | `arch/gcc/{Compiler.h,Compiler_Cfg.h}` | `arch/llvm/{Compiler.h,Compiler_Cfg.h}` (#includes the gcc one) | `arch/ccrh/` (own `Compiler.h`, `stdint.h`, `tool_cfg1_out.h`) |
-| Chip | `arch/arm_m_gcc/stm32h5xx_stm32cube/` (HAL Driver bundled) | `arch/arm_m_llvm/ra_fsp/` (FSP **not** bundled — `rascc --generate` post-clone) | (no separate chip layer; `rh850_f1k.c/h` lives in `arch/v850_gcc/`) |
-| Target (board) | `target/nucleo_h563zi_gcc/` (USART3, TIM2/TIM5 HW counter, STM32CubeIDE project) | `target/ek_ra6m5_llvm/` (SCI7, GPT320/GPT321 HW counter, e² studio debug-only project) | `target/hsbrh850f1k_ccrh/` over `target/hsbrh850f1k_gcc/` (RLIN3 port 1, TAUJ0/TAUJ1 HW counter @16 MHz) |
-| Build directory | `obj/obj_nucleo_h563zi/` | `obj/obj_ek_ra6m5/` | `obj/obj_hsbrh850f1k_ccrh/` |
-| Application | `sample/sample1.c` (+ `*.arxml`) | (same) | (same) |
+| Layer | NUCLEO-H563ZI (gcc) | EK-RA6M5 (llvm) | HSB RH850F1K (ccrh) | M5Stamp P4 (gcc) |
+|---|---|---|---|---|
+| Generic SC1 kernel | `kernel/` (unmodified TOPPERS/ATK2 SC1 1.4.2) | (same) | (same) | (same) |
+| System modules | `sysmod/` (banner, syslog, serial) + `library/` | (same) | (same) | (same) |
+| Processor (CPU) sources | `arch/arm_m_gcc/common/` | (same; vpath from `arch/arm_m_llvm/common/Makefile.prc`) | `arch/v850_ccrh/` (asm, `prc_tool.c`) over `arch/v850_gcc/` (C sources) | `arch/riscv_gcc/common/` (RV32 + CLIC; no chip-specific code) |
+| Processor (CPU) toolchain glue | `arch/arm_m_gcc/common/Makefile.prc` | `arch/arm_m_llvm/common/Makefile.prc` | `arch/v850_ccrh/Makefile.prc` | `arch/riscv_gcc/common/Makefile.prc` (ISA/ABI flags come from `Makefile.chip`) |
+| AUTOSAR Compiler abstraction | `arch/gcc/{Compiler.h,Compiler_Cfg.h}` | `arch/llvm/{Compiler.h,Compiler_Cfg.h}` (#includes the gcc one) | `arch/ccrh/` (own `Compiler.h`, `stdint.h`, `tool_cfg1_out.h`) | `arch/gcc/` (same as NUCLEO) |
+| Chip | `arch/arm_m_gcc/stm32h5xx_stm32cube/` (HAL Driver bundled) | `arch/arm_m_llvm/ra_fsp/` (FSP **not** bundled — `rascc --generate` post-clone) | (no separate chip layer; `rh850_f1k.c/h` lives in `arch/v850_gcc/`) | `arch/riscv_gcc/esp32p4/` (CLIC threshold/lines, interrupt matrix, SYSTIMER, RWDT, USB-Serial/JTAG, L2MEM linker script; IDF register headers in `vendor/`) |
+| Target (board) | `target/nucleo_h563zi_gcc/` (USART3, TIM2/TIM5 HW counter, STM32CubeIDE project) | `target/ek_ra6m5_llvm/` (SCI7, GPT320/GPT321 HW counter, e² studio debug-only project) | `target/hsbrh850f1k_ccrh/` over `target/hsbrh850f1k_gcc/` (RLIN3 port 1, TAUJ0/TAUJ1 HW counter @16 MHz) | `target/m5stamp_esp32p4_gcc/` (USB-Serial/JTAG console, SYSTIMER HW counter @1 MHz tick, bootloader binaries) |
+| Build directory | `obj/obj_nucleo_h563zi/` | `obj/obj_ek_ra6m5/` | `obj/obj_hsbrh850f1k_ccrh/` | `obj/obj_m5stamp_esp32p4/` (`make flash`, `make emu`) |
+| Application | `sample/sample1.c` (+ `*.arxml`) | (same) | (same) | (same) |
 
 The RH850 target uses a **two-layer overlay**: `*_ccrh` directories hold only
 the CC-RH-specific files and the `*_gcc` directories supply everything else.
@@ -230,6 +236,25 @@ Everything under "HSB RH850F1K (ccrh)" below applies here too (same toolchain, s
 - **ICU IELSR.IR must be cleared** in each ISR after handling, otherwise the interrupt re-enters in a tight loop. Wrappers in `target_config.c` and `target_hw_counter.c` call `R_BSP_IrqStatusClear()` accordingly.
 
 ## 開発項目
+- ESP32-P4（M5Stamp P4，rev v1.3）へ移植する **(フェーズ 6 完了: AKTSP の SC1 全テスト群を実機とエミュレータで実行し，実機で全体のカバレッジを取った)**
+  - プロセッサ依存部 `arch/riscv_gcc/common/`（RISC-V + CLIC．チップ固有の処理を書かない），チップ依存部 `arch/riscv_gcc/esp32p4/`，ターゲット依存部 `target/m5stamp_esp32p4_gcc/`，build ディレクトリ `obj/obj_m5stamp_esp32p4/`
+  - ESP-IDF に依存しない（使うのはブートローダのバイナリと `vendor/` のレジスタ定義だけ．vendor は `utils/esp32p4/import_esp32p4.py` で取り込み，手で編集しない）．すべて L2MEM（XIP なし）
+  - 割込み番号は割込みマトリクスの割込み源の番号．CLIC の線は cfg（`chip.tf`）が静的に割り当て，接続表を生成する．優先度 p = CLIC のレベル p，OS 割込み禁止はしきい値 `(l << 5) | 0x1f`（下位を 1 で埋めないと同じレベルが止まらない）
+  - 割込みの出口でのディスパッチは `mcause.mpil = 0` にして `mret` でディスパッチャへ抜ける（mil を戻すため）
+  - MAIN_HW_COUNTER は SYSTIMER（1 ティック 1us）．CPU クロックはブートローダの 90MHz のまま．core1 は起動時に止め直す
+  - **cfg_py は `.tf` の `$ERROR$` で終了コード 0 を返す**（pass2/pass3 の検査が失敗してもビルドが通る．全ターゲット共通の現行バグ．cfg_py は未修正）．`obj/obj_m5stamp_esp32p4/Makefile` は cfg の標準エラーに `error:` が出たら失敗にしている
+  - 実機のログ: `/dev/ttyACM0`（USB-Serial/JTAG）．開く前に `fuser` で他の読み手がいないことを確かめる．リセット直後の約 1 秒は USB の再接続で出力が失われる
+  - **AKTSP（フェーズ 4）**: テストスイートは `../aktsp_shin` の `library/target/m5stamp_esp32p4_gcc/`（`run_suite.sh all` で実機，`--emu` でエミュレータ．手順・判定・結果はその README）．11,248 件中 11,246 件 PASS（実機・エミュレータとも同じ）．FAIL は additional_test の ShutdownOS_E_002_0005（ShutdownHook 中の ShutdownOS．AKTSP 側でも手書きテスト扱い）だけ，ActivateTask_modistarc_0003 は 1 件で L2MEM のロード領域（約 179KB）に入らず実行不可
+  - AKTSP で見つけて直した移植の不具合: 割込みの許可・禁止で保留を消していた，C2ISR から戻ったときのスタックのマジックナンバー検査が無かった，スタックモニタリング無効で `kernel_ostk` が消えて pass3 が止まる，例外の処理中の例外でロックアップ（`MEXSTATUS.EXPT_VLD`），例外の処理中からの `mret` で mil が戻らない（ほかに潜在バグ 1 件: v1.x に無い割込み源のマップの番地への書き込み）．AKTSP の強制マージのため `ENABLE_RETURN_MAIN` に対応（`doc/esp32p4_notes.md` 11 章）
+  - 詳細は [`doc/esp32p4_notes.md`](doc/esp32p4_notes.md)，[`target/m5stamp_esp32p4_gcc/README.md`](target/m5stamp_esp32p4_gcc/README.md)
+  - **フェーズ 5（実機カバレッジ）完了**: C は gcov（`-O2`，行・分岐・条件），アセンブリ（`start.S`，`prc_support.S`）はトレースエンコーダで命令カバレッジ．`obj/obj_m5stamp_esp32p4_cov/`，`arch/riscv_gcc/esp32p4/coverage/`（`Makefile.cov` を build ディレクトリの Makefile 末尾で include），`utils/esp32p4/{trace_ocd,cov_run}.py`，`utils/coverage/cov_report.py`（複数の実行・ビルドを足し合わせる）．トレースの操作・読み出しも gcov の読み出しも OpenOCD から行い，ターゲット側のコードは要らない
+    - チップ依存部のリンカスクリプトは `.text.start` と `.text.prc_asm.*`（`prc_support.S` の節）を `.text` の先頭にまとめ `__asm_text_start/end` で囲む．トレースのフィルタの範囲
+    - OpenOCD は既定の 2 コアの設定で使う（`ESP_ONLYCPU=1` の下でトレースが詰まった．復旧は RWDT によるチップ全体のリセット `trace_ocd.py chip-reset`）．OpenOCD は examine で core1 のリセットを解除するので，OpenOCD でリセットした起動では `core1: was running at boot` になる
+    - 範囲外から戻ってすぐ範囲外へ出る 1 命令の call はトレースに出ない（`cov_report.py` が推定で数える）．詳細は [`arch/riscv_gcc/esp32p4/coverage/README.md`](arch/riscv_gcc/esp32p4/coverage/README.md) と notes 14 章
+  - **フェーズ 6（AKTSP 全体のカバレッジ）完了**: AKTSP の SC1 全テスト群を計装して実機 2 台で実行（281 ブロック，全部トレース・gcov とも欠けなし）．合否は計装なしと全件一致．C 行 96.6%・分岐 92.7%・条件 89.7%・関数 102/106，アセンブリ命令 97.0%（sample1 だけでは 68.5%・52.6%・52.9%・96/127，85.8%）
+    - AKTSP 側は `run_suite.sh` の `COVERAGE=1 COV_OPENOCD=HOST:PORT`（`run_test.py --coverage`）．計装でロード領域に入らないテストは `Makefile.cov` の `COV_SPLIT=1|2`（計装する翻訳単位を半分ずつ）で 2 回流す
+    - 実行ごとの検証は `arch/riscv_gcc/esp32p4/coverage/cov_check.py`（トレースと gcov で同じ出来事を数えて比べる）．これで，`cov_report.py` の call の推定が割込み・例外をはさむと二重に数える不具合が見つかり直した（影の戻り番地スタック）
+    - OpenOCD の `reset halt` の後に `_start` で止まらないことが 1 回あった（原因未確認．`cov_session.py` の `arm()` がやり直す）．未実行の分類は notes 15 章．レポート一式はリポジトリ外の `../atk2_p4_coverage_aktsp/`
 - RH850 で GCC (v850-elf 16.2) による gcov カバレッジ取得 **(HSB RH850F1K で実機確認済み; F1KM-S1 は実機で 3 分動かしてカウンタ読出しまで確認，UART 経由の回数照合は未実施)**
   - CC-RH には計装オプションが無く，CS+ のカバレッジはシミュレータ専用のため GCC でビルドして測る
   - ツール一式は `arch/v850_gcc/gcov/` (`Makefile.gcov` を build ディレクトリの Makefile 末尾で include)

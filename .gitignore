@@ -18,6 +18,8 @@
 *.out
 *.hex
 *.bin
+# ESP32-P4 の 2nd stage bootloader / partition table はバイナリで管理する
+!target/*/boot/*.bin
 *.srec
 *.dump
 *.map

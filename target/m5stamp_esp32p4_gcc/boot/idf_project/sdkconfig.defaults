@@ -1,0 +1,26 @@
+# ATK2 (M5Stamp P4) 用 2nd stage bootloader の設定
+CONFIG_IDF_TARGET="esp32p4"
+
+# パーティション: factory アプリ 1 本 (0x10000, 1MB)
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# M5Stamp P4 のフラッシュ
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+
+# チップリビジョン v1.x (実機は v1.3). IDF v5.5.4 の既定は v3.01 以上で v1.3 を弾く.
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
+CONFIG_ESP32P4_REV_MIN_100=y
+
+# RTC WDT (RWDT) は既定のまま有効 (9000ms) にしておき, アプリの起動処理で止める.
+# (アプリが止め損なうと 9 秒でリセットされる = 停止処理の検証になる)
+CONFIG_BOOTLOADER_WDT_ENABLE=y
+
+# ブートローダのログは内蔵 USB-Serial/JTAG へ (書き込みと同じポート)
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+
+# 再現可能なビルド (日時・作業パスを埋め込まない). 同じ IDF とツールチェーンなら
+# bootloader.bin がバイト単位で一致する.
+CONFIG_APP_REPRODUCIBLE_BUILD=y

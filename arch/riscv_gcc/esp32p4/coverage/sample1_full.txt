@@ -1,0 +1,84 @@
+# sample1: ShutdownOS の前までのコマンドを一通り送る
+# (タスク・リソース・イベント・アラーム・カウンタ・割込み禁止系・CPU 例外)
+mark start
+# 起動・状態
+cmd p
+cmd j
+cmd J
+cmd r
+# タスク (Task1)．以後 Task1 が空き時間を使うので，割込みの出口でディスパッチが起きる
+cmd 1
+cmd a
+wait Task1 ACTIVATE
+cmd z
+cmd Z
+# リソース
+cmd k
+cmd K
+cmd i
+# 拡張タスクとイベント (Task2)
+cmd 2
+cmd a
+wait Task2 ACTIVATE
+cmd W
+cmd E
+cmd e
+cmd w
+cmd E
+# 割込み禁止系
+cmd d
+cmd D
+cmd f
+# ハードウェアカウンタ・アラーム
+cmd T
+cmd b
+cmd B
+cmd v
+cmd V
+cmd n
+sleep 1
+cmd N
+sleep 1
+cmd h
+cmd m
+cmd M
+sleep 1
+cmd h
+# ソフトウェアカウンタ・スケジュール
+cmd c
+cmd C
+cmd s
+cmd S
+# スケジュールテーブル (サブメニューに入り，t で戻る)
+cmd t
+wait schedule table sample routine IN
+cmd 1
+cmd s
+cmd g
+cmd iiiii
+cmd iiiii
+cmd n
+cmd g
+cmd f
+cmd 2
+cmd S
+cmd iiiii
+cmd g
+cmd f
+cmd t
+wait schedule table sample routine OUT
+# CPU 例外 (プロテクションフックから戻って続行する)
+cmd x
+wait ProtectionHook
+# タスクの終了・チェイン
+cmd 1
+cmd A
+cmd 2
+cmd !
+cmd 3
+cmd a
+cmd z
+cmd Z
+cmd p
+sleep 1
+mark end
