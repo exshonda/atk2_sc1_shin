@@ -168,10 +168,32 @@ class CovSession:
                          'mac': mac, 'trace': self.trace, 'start': time.strftime('%Y-%m-%dT%H:%M:%S'),
                          'marks': []})
 
-    def arm(self):
+    def arm(self, tries=3):
         """リセットして _start で止め, トレースを開始する (止めたまま返る).
-        トレースを使わないときも同じ手順で起動する (起動の条件をそろえるため)."""
+        トレースを使わないときも同じ手順で起動する (起動の条件をそろえるため).
+
+        _start で止まらないことがある (AKTSP を流していて 2026-12-06 に 1 回: 書込み後の
+        リセットの直後に reset halt → resume したが 10 秒止まらなかった). 止まらないまま
+        rbp all を送ると「動作中なので外せない」でブレークポイントが残り, 以後の
+        bp が Duplicate で全部失敗したので, 止めてから外し, 最初からやり直す."""
+        last = None
+        for t in range(tries):
+            try:
+                self._arm_once()
+                if t:
+                    self.run['arm_retries'] = t
+                self.mark('armed')
+                return
+            except CovError as e:
+                last = e
+                self.ocd.cmd('halt')
+                self.ocd.cmd('rbp all')
+                time.sleep(1.0)
+        raise CovError(f'{last} ({tries} 回)')
+
+    def _arm_once(self):
         ocd = self.ocd
+        ocd.cmd('halt')
         ocd.cmd('rbp all')
         # カーネルが core1 を止めた後 (前回の実行の後) の reset halt は, まれに
         # 失敗する (dmstatus=0 で止まらない. 2026-12-06 に 1 回). 繰り返す
@@ -179,7 +201,7 @@ class CovSession:
             ocd.cmd('reset halt')
             if ocd.state() == 'halted':
                 break
-            self.run['reset_retries'] = i + 1
+            self.run['reset_retries'] = self.run.get('reset_retries', 0) + 1
             time.sleep(1.0)
         else:
             raise CovError(f'reset halt で止まらなかった ({self.reset_tries} 回)')
@@ -188,9 +210,11 @@ class CovSession:
             raise CovError(f'ブレークポイントを置けなかった: {r.strip()}')
         ocd.cmd('resume')
         pc = trace_ocd.wait_halt_at(ocd, self.lay['_start'], 10.0)
+        if pc is None:
+            raise CovError('_start で止まらなかった (10 秒)')
         ocd.cmd('rbp all')
         if pc != self.lay['_start']:
-            raise CovError(f'_start で止まらなかった (pc={pc})')
+            raise CovError(f'_start で止まらなかった (pc=0x{pc:08x})')
         trace_ocd.verify_image(ocd, self.elf)
         if self.trace:
             trace_ocd.configure(ocd, self.lay, True, 0x80, 0, True)
@@ -198,7 +222,6 @@ class CovSession:
             self.stream = StreamThread(self.hostport, self.lay, os.path.join(self.out, 'trace.bin'),
                                        self.interval)
             self.stream.start()
-        self.mark('armed')
 
     def go(self):
         self.mark('resume')
