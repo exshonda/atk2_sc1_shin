@@ -1,0 +1,27 @@
+# prc_config.c
+except_nest_cnt
+nested_lock_os_int_cnt
+current_iintpri
+prc_hardware_initialize
+prc_initialize
+prc_terminate
+x_config_int
+default_int_handler
+prc_exc_mcause
+prc_exc_mepc
+prc_exc_mtval
+
+# Os_Lcfg.c
+isr2_lock_thresh
+clic_line_tbl
+isr_tbl
+isr_p_isrcb_tbl
+
+# prc_support.S
+trap_entry
+dispatch
+start_dispatch
+exit_and_dispatch
+start_r
+stack_change_and_call_func_1
+stack_change_and_call_func_2

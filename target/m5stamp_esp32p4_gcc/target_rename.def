@@ -1,0 +1,7 @@
+# target_config.c
+target_hardware_initialize
+target_initialize
+target_exit
+target_is_int_controllable
+
+INCLUDE "prc_rename.def"

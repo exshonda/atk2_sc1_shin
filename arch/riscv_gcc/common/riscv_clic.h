@@ -66,11 +66,14 @@
 /*
  *  mcause（CLIC モード）
  *    [31]    割込みなら 1
- *    [27]    mpie
+ *    [29:28] mpp（mstatus.MPP の別名）
+ *    [27]    mpie（mstatus.MPIE の別名）
  *    [23:16] mpil（割込み受付前の割込みレベル．mret で mil に戻る）
  *    [11:0]  割込み番号／例外コード
  */
 #define MCAUSE_INTERRUPT	0x80000000U
+#define MCAUSE_MPP_M		0x30000000U
+#define MCAUSE_MPIE			0x08000000U
 #define MCAUSE_MPIL_SHIFT	16
 #define MCAUSE_MPIL_MASK	0x00ff0000U
 #define MCAUSE_CODE_MASK	0x00000fffU
@@ -79,11 +82,28 @@
  *  mstatus
  */
 #define MSTATUS_MIE			0x00000008U
+#define MSTATUS_MPIE		0x00000080U
+#define MSTATUS_MPP_M		0x00001800U
 #define MSTATUS_FS_INITIAL	0x00002000U
+
+/*
+ *  割込みレベルとしきい値（CLIC 仕様）
+ *
+ *  CLIC の割込みは，clicintctl の上位 nlbits がレベル，残りの下位ビットは
+ *  1 で埋めて 8bit の値として比べられ，「その値 > しきい値」のとき受け付け
+ *  られる．レベル l 以下を止めるしきい値は (l << (8 - nlbits)) | 下位を 1．
+ *  下位を 0 にすると，レベル l の割込みが止まらない（doc/esp32p4_notes.md 1 章）．
+ */
+#define CLIC_LEVEL_TO_THRESH(nlbits, level) \
+		((((level) << (8 - (nlbits))) | ((1 << (8 - (nlbits))) - 1)) & 0xff)
 
 #ifndef TOPPERS_MACRO_ONLY
 
 #include <stdint.h>
+
+/*
+ *  以下はカーネルを使わない立ち上げ用プログラム（clic_trap.S）のためのもの
+ */
 
 /*
  *  トラップの入口を mtvec / mtvt に設定する（clic_trap.S）
