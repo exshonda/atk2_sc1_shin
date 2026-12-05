@@ -81,7 +81,6 @@ import argparse
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import threading
@@ -89,9 +88,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-import trace_ocd  # noqa: E402
-
-GCOV_FROM_MEM = os.path.join(HERE, '..', 'gcov', 'gcov_from_mem.py')
+import cov_session  # noqa: E402
 
 
 def udev_serial(port):
@@ -225,46 +222,6 @@ def run_script(slog, path, prompt, timeout, marks):
     return None
 
 
-class StreamThread(threading.Thread):
-    def __init__(self, hostport, lay, path, interval):
-        super().__init__(daemon=True)
-        self.ocd = trace_ocd.OpenOcd(hostport)
-        self.lay = lay
-        self.f = open(path, 'wb')
-        self.st = trace_ocd.Streamer(self.ocd, lay, self.f, from_start=True)
-        self.interval = interval
-        self.stop_req = threading.Event()
-        self.error = None
-
-    def run(self):
-        try:
-            while not self.stop_req.is_set():
-                self.st.poll()
-                self.stop_req.wait(self.interval)
-        except BaseException as e:      # noqa: BLE001  記録して呼び出し元で失敗にする
-            self.error = repr(e)
-
-    def finish(self):
-        """トレースを止め, FIFO が空になるのを待って残りを読む"""
-        self.stop_req.set()
-        self.join()
-        ocd = self.ocd
-        trig = trace_ocd.tr(ocd, trace_ocd.R_TRIGGER)
-        trace_ocd.tw(ocd, trace_ocd.R_TRIGGER, (trig & trace_ocd.TRIG_MEM_LOOP) | trace_ocd.TRIG_OFF)
-        wait = 0
-        while (trace_ocd.tr(ocd, trace_ocd.R_FIFO_STATUS) & 1) == 0 and wait < 100:
-            wait += 1
-            time.sleep(0.01)
-        self.st.poll()
-        self.f.close()
-        meta = trace_ocd.status(ocd, self.lay)
-        meta.update({'mode': 'stream', 'bytes': self.st.total, 'polls': self.st.polls,
-                     'max_delta': self.st.max_delta, 'ring': self.st.size, 'fifo_wait': wait,
-                     'overflow': bool(meta['raw'] & trace_ocd.INTR_FIFO_OVERFLOW),
-                     'error': self.error})
-        return meta
-
-
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--build', required=True, help='Makefile.cov でビルドした build ディレクトリ')
@@ -284,11 +241,6 @@ def main():
 
     build = os.path.abspath(args.build)
     elf = os.path.join(build, args.elf_name)
-    lst = elf + '.lst'
-    for p in (elf, lst):
-        if not os.path.exists(p):
-            print(f'{p} が無い (Makefile.cov でビルドしたか)', file=sys.stderr)
-            return 2
     got = udev_serial(args.port)
     if got != args.usb_serial:
         print(f'{args.port} の USB シリアル番号が {got} (期待 {args.usb_serial})', file=sys.stderr)
@@ -297,102 +249,48 @@ def main():
     if users:
         print(f'{args.port} を他のプロセス ({users}) が開いている', file=sys.stderr)
         return 2
-    lay = trace_ocd.elf_layout(elf)
-    ocd = trace_ocd.OpenOcd(args.openocd)
-    mac = ocd.mac()
-    if mac.upper() != args.usb_serial.upper():
-        print(f'OpenOCD の接続先の MAC が {mac} (期待 {args.usb_serial})', file=sys.stderr)
-        return 2
-
-    out = os.path.abspath(args.out)
-    os.makedirs(os.path.join(out, 'gcno'), exist_ok=True)
-    os.makedirs(os.path.join(out, 'gcda'), exist_ok=True)
-    shutil.copy2(elf, os.path.join(out, args.elf_name))
-    shutil.copy2(lst, os.path.join(out, args.elf_name + '.lst'))
-    objs = os.path.join(build, 'objs')
-    for n in sorted(os.listdir(objs)):
-        if n.endswith('.gcno'):
-            shutil.copy2(os.path.join(objs, n), os.path.join(out, 'gcno', n))
-
-    run = {'build': build, 'elf_sha256': lay['sha256'], 'port': args.port, 'mac': mac,
-           'script': os.path.abspath(args.script), 'trace': not args.no_trace,
-           'start': time.strftime('%Y-%m-%dT%H:%M:%S'), 'marks': []}
-    slog = SerialLog(args.port, os.path.join(out, 'serial.log'))
-    rc = 0
-    stream = None
+    sess = cov_session.CovSession(args.openocd, elf, args.out, args.usb_serial,
+                                  trace=not args.no_trace, interval=args.interval)
     try:
-        # リセットして _start で止める. トレースを使わないときも同じ手順で起動する
-        # (起動の条件をそろえるため)
-        # カーネルが core1 を止めた後 (前回の実行の後) の最初の reset halt は,
-        # まれに失敗する (dmstatus=0 で止まらない. 2026-12-06 に 1 回). 繰り返す
-        ocd.cmd('rbp all')
-        for _ in range(3):
-            ocd.cmd('reset halt')
-            if ocd.state() == 'halted':
-                break
-            run.setdefault('reset_retries', 0)
-            run['reset_retries'] += 1
-            time.sleep(1.0)
-        else:
-            raise SystemExit('reset halt で止まらなかった (3 回)')
-        ocd.cmd(f'bp 0x{lay["_start"]:08x} 2 hw')
-        ocd.cmd('resume')
-        pc = trace_ocd.wait_halt_at(ocd, lay['_start'], 10.0)
-        ocd.cmd('rbp all')
-        if pc != lay['_start']:
-            raise SystemExit(f'_start で止まらなかった (pc={pc})')
-        trace_ocd.verify_image(ocd, elf)
-        if not args.no_trace:
-            trace_ocd.configure(ocd, lay, True, 0x80, 0, True)
-            trace_ocd.trace_on(ocd, True)
-            stream = StreamThread(args.openocd, lay, os.path.join(out, 'trace.bin'), args.interval)
-            stream.start()
-        run['marks'].append({'name': 'resume', 't': round(time.time() - slog.t0, 3), 'lines': len(slog.lines)})
-        ocd.cmd('resume')
-        if not args.no_trace:
-            # 書き込みが進むこと (エンコーダが詰まっていないこと) を確かめる
-            err = trace_ocd.check_progress(ocd, lay, 1.0)
-            if err:
-                raise SystemExit(err)
+        sess.prepare()
+    except cov_session.CovError as e:
+        print(e, file=sys.stderr)
+        return 2
+    sess.run.update({'port': args.port, 'script': os.path.abspath(args.script)})
+    out = sess.out
+    rc = 0
+    slog = None
+    try:
+        # シリアルを開いてから, リセットして _start で止め, トレースを開始して
+        # 再開する. OpenOCD のリセットでは USB は再接続されないので, ROM の
+        # バナーからログに残る
+        slog = SerialLog(args.port, os.path.join(out, 'serial.log'))
+        sess.t0 = slog.t0
+        sess.arm()
+        sess.go()
         if slog.wait_for(args.boot_wait, 0, args.timeout) is None:
-            run['error'] = f'boot timeout: {args.boot_wait}'
+            sess.run['error'] = f'boot timeout: {args.boot_wait}'
             rc = 1
         else:
-            err = run_script(slog, args.script, args.prompt, args.timeout, run['marks'])
+            err = run_script(slog, args.script, args.prompt, args.timeout, sess.run['marks'])
             if err:
-                run['error'] = err
+                sess.run['error'] = err
                 rc = 1
         time.sleep(args.tail)
         # 止めてから, トレースの停止と gcov の読み出しを行う (同じ瞬間の値にする)
-        ocd.cmd('halt')
-        if ocd.state() != 'halted':
-            raise SystemExit('halt できなかった')
-        run['marks'].append({'name': 'halt', 't': round(time.time() - slog.t0, 3), 'lines': len(slog.lines)})
-        if stream is not None:
-            run['trace_meta'] = stream.finish()
-            with open(os.path.join(out, 'trace.json'), 'w') as f:
-                json.dump(dict(run['trace_meta'], elf_sha256=lay['sha256'],
-                               asm_start=lay['__asm_text_start'], asm_end=lay['__asm_text_end']),
-                          f, indent=1)
-            if run['trace_meta'].get('error'):
-                rc = 1
-        run['marks'].append({'name': 'gcov', 't': round(time.time() - slog.t0, 3), 'lines': len(slog.lines)})
-        r = subprocess.run([sys.executable, GCOV_FROM_MEM, '--elf', elf, '--openocd', args.openocd,
-                            '--halt', '--outdir', os.path.join(out, 'gcda'),
-                            '--save-mem', os.path.join(out, 'gcov_mem.bin')],
-                           capture_output=True, text=True)
-        run['gcov_from_mem'] = {'rc': r.returncode, 'stdout': r.stdout[-2000:], 'stderr': r.stderr[-2000:]}
-        if r.returncode != 0:
+        if not sess.finish():
             rc = 1
-        ocd.cmd('resume')
+    except cov_session.CovError as e:
+        sess.run['error'] = str(e)
+        rc = 1
+        raise SystemExit(str(e))
     finally:
-        if stream is not None and stream.is_alive():
-            stream.stop_req.set()
-        slog.close()
-        run['end'] = time.strftime('%Y-%m-%dT%H:%M:%S')
-        run['serial_lines'] = len(slog.lines)
-        with open(os.path.join(out, 'run.json'), 'w') as f:
-            json.dump(run, f, indent=1)
+        sess.abort()
+        if slog is not None:
+            slog.close()
+            sess.run['serial_lines'] = len(slog.lines)
+        sess.write_run()
+    run = sess.run
     print(json.dumps({k: run.get(k) for k in ('error', 'serial_lines')}
                      | {'trace_bytes': run.get('trace_meta', {}).get('bytes'),
                         'gcov_rc': run.get('gcov_from_mem', {}).get('rc')}))
