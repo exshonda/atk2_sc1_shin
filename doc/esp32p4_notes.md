@@ -787,9 +787,9 @@ A = 構成・作りの上で到達しない，B = 到達しうるがテストが
 | A | 1 | `prc_support.S` 903（`return_main` の `call main` の後） | `main` から戻らない |
 | A | 1 | `start.S` 97（`call main` の後） | 同上 |
 | A | 1 | `start.S` 93（`jalr software_init_hook`） | `software_init_hook` を定義していない（弱いシンボルが 0 で飛ばす） |
-| B | 1 | `prc_support.S` 628（32 ビット命令の例外の次へ進める） | テストの例外は `RAISE_CPU_EXCEPTION` = `unimp`（16 ビットの `c.unimp`．前の `bne` が 281 回とも同じ側） |
-| B | 14 | `prc_support.S` 634〜636（`exc_fatal`．命令の取り出しの例外） | そのテストが無い |
-| B | 1 | `prc_support.S` 638（`exc_before_start`．StartOS 前の例外） | そのテストが無い |
+| B | 1 | `prc_support.S` 628（32 ビット命令の例外の次へ進める） | テストの例外は `RAISE_CPU_EXCEPTION` = `unimp`（16 ビットの `c.unimp`．前の `bne` が 281 回とも同じ側）．フェーズ 7 で通した（16 章） |
+| B | 14 | `prc_support.S` 634〜636（`exc_fatal`．命令の取り出しの例外） | そのテストが無い．フェーズ 7 で通した（16 章） |
+| B | 1 | `prc_support.S` 638（`exc_before_start`．StartOS 前の例外） | そのテストが無い．フェーズ 7 で通した（16 章） |
 | C | 1 | `prc_support.S` 859 の `unimp`（`stack_change_and_call_func_1` の `ret` の後の詰め物） | 命令ではなく整列の詰め物が一覧に入っている |
 
 C の行（未実行 56 行）:
@@ -804,15 +804,171 @@ C の行（未実行 56 行）:
 | B | 3 | `osctl_manage.c` 173〜175（StartOS の不正なアプリケーションモード） | そのテストが無い |
 | B | 5 | `counter.c` 165，167，226，228，431（ハードウェアカウンタの再設定中に満了時刻を過ぎたときの強制割込みなど） | 時刻の競合で起きる経路．[推定] 起こすには，カウンタの値を台本どおりに返す atypical_hwcounter_test（フェーズ 4 で対象外）が要る |
 | B | 14 | `target_config.c` 135〜136（`target_exit` の無限ループ），`TermHwSerial`，`RxHwSerialInt` | AKTSP は入力を送らず，強制マージでは `return_main` で戻る．sample1 を足すと 8 行通る |
-| C | 2 | `esp32p4_usj.c` 74〜75（USB の送信の詰まり） | 計測中はホストが常に読んでいた |
+| C | 2 | `esp32p4_usj.c` 74〜75（USB の送信の詰まり） | 計測中はホストが常に読んでいた．16.7 節では，到達しうるがテストが無いものとして分岐・条件を B に数えた |
 | C | 1 | `osctl_manage.c` 135（`if` の閉じ括弧） | [推定] gcov の行の割り当て（前後の行と分岐は通っている） |
 | C | 2 | `scheduletable.c` 200，378（複数行の検査式の 2 行目） | 1 行目の条件は両方の結果が出ているのに 2 行目が 0．[推定] gcov の行の割り当て |
 
-C の分岐（57 個）と条件（81 個）の未実行は，個別の分類をしていない（未了）．見た範囲の
-内訳は，`ASSERT` の失敗側（`prc_config.c` 127・129，`task.c` 180・351，`queue.h` 134，
+C の分岐（57 個）と条件（81 個）の未実行は，16.7 節で 1 件ずつ分類した．以下はフェーズ 6 の時点の
+見立て（16.7 節で確かめた）: `ASSERT` の失敗側（`prc_config.c` 127・129，`task.c` 180・351，`queue.h` 134，
 `interrupt.c` 144 など），カーネルが先に検査した値の再検査（`x_disable_int` / `x_enable_int` の
 不正な番号，`target_is_int_controllable` の偽），`diff_tick` / `add_tick`（`counter.h`）の
 カウンタの折り返しの片側，上の B のハードウェアカウンタの経路．
+
+## 16. CPU 例外の残りの経路と未実行の分類（フェーズ 7，2026-12-06）
+
+フェーズ 6 の AKTSP で通らなかった `prc_support.S` の CPU 例外の 3 か所（628，634〜636，638）を
+通す試験を足し，C の未実行の分岐（57）と条件（81）を 1 件ずつ分けた．
+
+### 16.1 置き場所
+
+| 対象 | 置き場所 | 理由 |
+|---|---|---|
+| 628（32 ビット命令の例外の次へ進める） | AKTSP のターゲット依存部の選択肢 `CPU_EXC_INSN32=1`（`aktsp_target_lib.c`，`gen_build.sh`）＋ atk2 の `exc_test` の `ill32` | 共通の YAML を変えずに cpu_exception の 2 群（merge 9 件，notmerge 53 件）を 32 ビット命令で流せる．命令ごとの mcause / mtval と再開した番地は exc_test で 1 つずつ見る |
+| 634〜636（`exc_fatal`） | atk2 の `exc_test` の `fetch` | フックが `PRO_IGNORE` でも OS が終わる．AKTSP の cpu_exception の YAML は「フックの後に続く」前提で，ターゲット依存の YAML を置く場所が無い |
+| 638（`exc_before_start`） | atk2 の `exc_test` の `before_main` / `before_return` | 戻らず何も出ないので，AKTSP のログの判定では扱えない．デバッガで止めて CPU の状態で判定する |
+
+詳細は `target/m5stamp_esp32p4_gcc/exc_test/README.md`．
+
+### 16.2 StartOS の前の例外がカーネルの入口を通らなかった（移植の不具合）[確定]
+
+- 現象（実機 1 台目，直す前の版）: `main` の中で c.unimp を実行すると，pc は ROM の中
+  （0x4fc05362 等．止めるたびに変わる），`mtvec` = 0x4fc00b03（ブートローダが残した ROM の入口），
+  CSR の `mcause` = 0x30000002，`mepc` = c.unimp の番地，カーネルの `prc_exc_mcause` = 0．
+  リセットはされない（21 秒見た．RWDT は `hardware_init_hook` で止めてある）．
+  エミュレータでも pc は ROM の中（0x4fc00f32）．
+- 原因: `mtvec` / `mtvt` を設定するのが `prc_initialize`（StartOS の中の `target_initialize` から）
+  だけだった．`doc/porting.txt` は StartOS の前の CPU 例外を依存部で扱うこと（既定は無限ループ）を
+  求めている．
+- `ENABLE_RETURN_MAIN` で 2 回目の StartOS の前（`before_return`）は，直す前から
+  `exc_before_start` に来ていた（1 回目で `mtvec` が設定済み）．
+- 修正（a3265ac）: `start.S` が `.bss` のゼロ埋めの後に `mtvec` / `mtvt` を `kernel_trap_entry` に
+  する（弱参照．カーネルの無いプログラムでは飛ばす）．直した後は pc = `exc_before_start`，
+  `mtvec` = 0x4ff00083，`prc_exc_mcause` = 0x30000002，`prc_exc_mepc` = c.unimp の番地．
+- 1 回目の修正は効かなかった: `trap_entry` は `prc_rename.h` で `kernel_trap_entry` に
+  付け替わるのに，`start.S` がそれを include していなかったので弱参照が 0 に解決し，
+  設定を飛ばしていた（試験は ROM の入口のまま FAIL）．`prc_rename.h` を include して直した．
+  この試験が「直したつもり」を検出した実例．
+
+### 16.3 期待する動作と結果 [確定]
+
+（exc_test の 5 つの場合．期待する動作は exc_test/README.md の表）
+- 実機（1 台目，cov_run.py でカバレッジつき）: 5 つとも PASS．トレースの回数:
+  `ill32` で 628 が 3 回（csr0，cycle，ecall），`fetch` で 634〜636 が 1 回，
+  `fetch_shutdown`（対照）で 634〜636 が 0 回，`before_main` / `before_return` で 638 が 1 回．
+- エミュレータ: 5 つとも PASS．違いは 1 つ: `csrrw x0, 0x000, x0`（0x00001073．存在しない CSR）が
+  実機では不正命令の例外（mcause 2，mtval 0x1073）だが，エミュレータでは例外にならない．
+  `cycle` への書き込み（0xc0001073）は両方とも例外．実機を正とし，AKTSP の
+  `CPU_EXC_INSN32` は 0xc0001073 を使う．
+- AKTSP の `CPU_EXC_INSN32=1`: cpu_exception_merge 9/9，notmerge 4 ブロック 53 件とも実機・
+  エミュレータで PASS．逆アセンブルで 0xc0001073 を確認．
+
+### 16.4 戻らない経路の判定
+
+- 戻らない場合（`before_*`）は，出力が止まった後に OpenOCD で止めて，pc が
+  `exc_before_start`，カーネルが保存した `mcause` の例外コード・`mepc` が起こした命令，
+  `kerflg` = FALSE，`mtvec` = `kernel_trap_entry | 3` を見る（`cov_run.py --peek`，`run.json` の
+  `halt_regs` / `halt_mem`）．加えて，最初の `main` の出力の後に ROM の `rst:` 行が無いこと．
+- 終わる場合（`fetch`）は `ShutdownHook` の ercd（23 = E_OS_PROTECTION_FATAL）と
+  `Kernel Exit...` の後，pc が `kernel_target_exit` の中．
+- トレースは自分への `j`（`exc_before_start`）を 1 回と数える（ループの回数ではない）．
+
+### 16.5 陽性対照 [確定]
+
+- 判定: 実機のログ・状態を 1 か所ずつ変えた 5 通りがすべて FAIL，元は PASS（exc_test/README.md）．
+- 直す前の版の `before_main` は実機・エミュレータとも FAIL（16.2）．
+- AKTSP の `CPU_EXC_INSN32`: atk2 の写しで 628（32 ビット命令のときに再開番地をさらに 2 進める `addi`）を消すと
+  cpu_exception_merge が `## Unexpected check point 2.` で 0/9，同じ写しでも 16 ビット
+  （既定）なら 9/9 PASS．32 ビット命令の経路を実際に通していることの確認．
+
+### 16.6 カバレッジ
+
+| | フェーズ 6（AKTSP 281） | フェーズ 7 AKTSP 281 | + `CPU_EXC_INSN32` 5 | + exc_test 5（全部） |
+|---|---:|---:|---:|---:|
+| C 行 | 1,575/1,631 | 1,575/1,631 | 1,575/1,631 | 1,610/1,740（AKTSP の分母では 1,575/1,631） |
+| C 分岐 | 720/777 | 720/777 | 720/777 | 725/791（同 720/777） |
+| C 条件 | 703/784 | 703/784 | 703/784 | 708/798（同 703/784） |
+| C 関数 | 102/106 | 102/106 | 102/106 | 108/127（同 102/106） |
+| アセンブリ 命令 | 796/821（未実行 25） | 802/827（未実行 25） | 803/827（未実行 24） | 818/827（未実行 9） |
+| `prc_support.S` 628 | 0 | 0 | 9 | 12 |
+| 634〜636 | 0 | 0 | 0 | 1（各命令） |
+| 638 | 0 | 0 | 0 | 2 |
+
+- フェーズ 7 の AKTSP は 281 ブロックすべて `cov ok`．合否はフェーズ 6 と全件同じ（11,246 PASS /
+  1 FAIL（ShutdownOS_E_002_0005），差 0 件．`compare_results.py`．陽性対照: フェーズ 6 側の
+  1 ブロックのログに `##` の行を入れると差 1 件で失敗する）．`cov_check.py` は 281 回とも
+  不一致 0，陽性対照（実行 i のトレースと i+1 の gcov）は 195 回で不一致（フェーズ 6 と同じ）．
+- `start.S` が 6 命令増えた（`mtvec` / `mtvt` の設定）．6 命令とも 281 回すべてで実行
+  （22/24 → 28/30）．C の数値はフェーズ 6 と同じ．
+- 未実行の 9 命令はフェーズ 6 の A・C のまま: `prc_support.S` 330〜332（4．使わない線の割込み），
+  657，903，`start.S` 113（`software_init_hook`），117（`main` から戻った後），859（詰め物）．
+- `CPU_EXC_INSN32` の cpu_exception の 2 群では，例外の入口（615〜627）の回数が 16 ビットの版と
+  同じ 9 回で，628 だけが 0 → 9 になる．
+- add_merge の IncrementCounter_N_004 系 3 件の `c2` は，フェーズ 6 と同じく条件カバレッジ付きでは
+  ロード領域に入らず（`.data` が 0x4ff2cc60 で `sram_low` の外），条件カバレッジなしで作り直した
+  （coverage/README 8.2 節の手順．`make.log` に `-fcondition-coverage` が 0 回）．
+- 既知の現象の再発: 1 台目の syssrv b030b と b035a で `cov_session.arm` が 1 回やり直していた
+  （`run.json` の `arm_retries` = 1．`armed` までが 11.3 秒，AKTSP のほかの 279 回は 0.4 秒以下）．
+  10 秒の待ちを 1 回使い切ってやり直したことになる．[推定] 15.4 節の「`_start` で止まらない」と
+  同じもの（`arm` はやり直しの原因の文を残さないので，確かめられない）．どちらも 2 回目で止まり，
+  判定は PASS，`cov_check.py` も一致．エンコーダが止まる現象（14.4 節）と `cov NG` は 0 件．
+  core1 は全ブロックで起動時に止め直している（ログの `core1: was running at boot, stopped`）．
+
+### 16.7 未実行の分岐・条件の分類
+
+`cov_report.py` が未実行の分岐・条件を 1 件ずつ `summary.json` の `uncovered_branches` /
+`uncovered_conditions` に出すようにした（それまでの `uncovered.txt` は実行した行のものだけで，
+未実行の行の 12 + 12 件が漏れていた）．フェーズ 6 の 281 回で作り直すと 57 / 81 件で，
+summary の（全体 - 通った数）と一致し，ほかの数値は変わらない．分類は
+`classify.py`（`/home/honda/TOPPERS/atk2_p4_coverage_aktsp/report_phase7/` に置いた）が
+(ファイル, 行) ごとの規則で全件に当て，規則の無い件があれば失敗する（規則を 1 つ消すと
+その 2 件が `UNCLASSIFIED` で失敗することを確かめた）．1 件ずつの一覧は同じ場所の
+`classification_p6.tsv`（フェーズ 6）/ `classification_p7_aktsp.tsv`（フェーズ 7 の AKTSP 281）/ `classification_p7_all.tsv`（全部）．
+
+A = 構成・作りの上で到達しない，B = 到達しうるがテストが無い，C = 計測の性質．
+「0 回だった」ことは確定．[推定] は根拠を逆アセンブルや実行で確かめていないもの．
+
+| 区分 | 分岐 | 条件 | 内容 | 場所 |
+|---|---:|---:|---|---|
+| A | 9 | 9 | ASSERT の失敗側 | prc_config.c 127, prc_config.c 129, prc_config.h 201, prc_config.h 216, prc_config.h 223, queue.h 134, interrupt.c 144, task.c 180, task.c 351 |
+| A | 7 | 7 | カーネル・cfg が先に検査した値の再検査（不正な INTNO，線が 0，制御できない INTNO） | prc_config.h 235, prc_config.h 239, prc_config.h 251, prc_config.h 255, interrupt_manage.c 412, interrupt_manage.c 450, target_config.c 170 |
+| A | 4 | 4 | `esp32p4_usj_puts`（bringup/ 専用） | esp32p4_usj.c 114, esp32p4_usj.c 115 |
+| A | 1 | 1 | GetFaultyContext のどの文脈でもない側 [推定] | osctl_manage.c 301 |
+| B | 11 | 11 | nontesry_test（P4 で未実施）にあるもの: 自動起動のアラーム・スケジュールテーブル，StartOS の不正なモード，StartOS 前のエラー | alarm.c 135, alarm.c 136, interrupt_manage.c 222, interrupt_manage.c 263, osctl_manage.c 168, scheduletable.c 142, scheduletable.c 143, scheduletable.c 153 |
+| B | 1 | 1 | OsIsrInterruptSource = DISABLE の C2ISR | prc_config.c 133 |
+| B | 4 | 1 | カウンタの折り返し（呼び出し元ごとの add_tick / diff_tick） | alarm.c 235, counter.c 303, scheduletable.c 548, scheduletable.c 606 |
+| B | 2 | 8 | 満了キューの挿入位置の条件の組合せ [推定] | counter.c 123, counter.c 133, counter.c 122, counter.c 131 |
+| B | 4 | 6 | HW カウンタの時刻の競合・先頭でない削除・満了の無い割込み [推定] | counter.c 163, counter.c 196, counter.c 224, counter.c 430 |
+| B | 1 | 1 | スケジュールテーブルの最初の満了点のオフセット 0 [推定] | scheduletable.c 663 |
+| B | 5 | 5 | USB-Serial/JTAG（ホストが読まない・居ない）とシリアル受信 | esp32p4_usj.c 73, esp32p4_usj.c 98, target_config.c 203 |
+| C | 2 | 17 | 形の違い（別の構成のビルドでは両方通っている） | counter.h 214, alarm.c 233, counter.h 236, counter.h 261, counter_manage.c 165, counter_manage.c 220, scheduletable.c 599 |
+| C | 6 | 9 | 判定の無い行に，展開した先や同じ判定の分岐が付いている | prc_config.c 132, chip_config.h 113, counter.h 247 [推定], counter.h 268 [推定], queue.h 89, queue.h 123, counter.c 188, counter.c 189, counter.c 300, counter.c 375 |
+| C | 0 | 1 | CHECK_ID の行に前後の検査の条件がまとめられた [推定] | alarm.c 221 |
+| 計 | 57 | 81 | | |
+
+[推定] は分岐 12 件，条件 18 件（1 件ずつの一覧の estimate 列）．
+exc_test と `CPU_EXC_INSN32` を足しても，AKTSP の分母（フェーズ 6 と同じファイル）の未実行の
+分岐・条件は 57 / 81 のまま 1 件も変わらない（1〜3 はアセンブリの経路で，C の分岐・条件は
+AKTSP で通っていた所しか通らない．1 件ずつの集合の差を取って 0）．exc_test を足すと
+分母に `target_hw_counter.c`，`esp32p4_intc.c`，`prc_sil.h` の 9 + 9 件が加わる（A 5 + 5，
+B 3 + 3，C 1 + 1．分類は `classification_p7_all.tsv`）．
+
+C の「形の違い」: `cov_report.py` は同じ (ファイル, 行) の分岐を，分岐の個数（形）が同じ
+翻訳単位どうしでしか足さない．インライン関数（`add_tick` / `diff_tick` / `get_curval`）や
+構成で畳まれる判定（`is_hwcnt`）は，ビルドによって形が違い，ある形では両方通っていても
+別の形の分が未実行に残る．呼び出し元ごとの未実行（例: `get_reltick` の `add_tick` の折り返し）は
+呼び出し元の行の B として数えた．
+
+B のテストの案（追加はしていない）:
+- AKTSP の `additional_test/sc1/nontesry_test` を P4 で流す（自動起動のアラーム・スケジュール
+  テーブル，StartOS の不正なモード，StartOS 前の Suspend/ResumeAllInterrupts のエラー）．
+  判定は nios2 用の gdb スクリプトなので，exc_test と同じくデバッガで止めて変数を読む形に置き換える．
+- OsIsrInterruptSource = DISABLE の C2ISR を持つ構成で，EnableInterruptSource までは起動しないこと．
+- カウンタの折り返しをまたぐ GetAlarm / SetRelAlarm / スケジュールテーブルの満了点（最大値の近くから
+  始める IncrementCounter の繰り返し）．
+- 時刻の競合で起きる HW カウンタの経路（counter.c 163，224，430）: atypical_hwcounter_test の
+  台本どおりに値を返すカウンタを P4 用に作る．
+- USB-Serial/JTAG: ホストが読まない間の送信（詰まりと捨て続け）と，ホスト無しの起動．
+  シリアル入力（RxHwSerialInt）．
 
 ## 更新履歴
 
@@ -826,3 +982,4 @@ C の分岐（57 個）と条件（81 個）の未実行は，個別の分類を
 - 2026-12-06: フェーズ 5（gcov とトレースの実験ブランチを統合し，ATK2 のカバレッジを実機で取った）．
 - 2026-12-06: フェーズ 4 とフェーズ 5 の統合で，フェーズ 5 の 11〜13 章を 12〜14 章に振り直した．
 - 2026-12-06: フェーズ 6（15 章．AKTSP 全体のカバレッジ，トレースの call の推定の二重計数の修正）．
+- 2026-12-06: フェーズ 7（16 章．CPU 例外の残りの経路の試験 exc_test，StartOS 前の例外の不具合の修正，未実行の分岐・条件の分類）．

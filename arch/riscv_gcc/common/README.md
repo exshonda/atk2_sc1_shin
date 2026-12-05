@@ -7,7 +7,7 @@ RISC-V RV32（CLIC つき，M モードだけ）に共通の処理を置く．**
 
 | ファイル | 内容 |
 |---|---|
-| `start.S` | スタートアップ（gp / sp，FPU 有効化，`.bss` のゼロ埋め，`main` の呼び出し） |
+| `start.S` | スタートアップ（gp / sp，FPU 有効化，`.bss` のゼロ埋め，`mtvec` / `mtvt` をカーネルのトラップの入口にする，`main` の呼び出し） |
 | `riscv_clic.h` | CLIC 仕様に共通の定義（`mtvt`，`mtvec` の CLIC モード，`mcause` / `mstatus` の欄，レベルからしきい値への変換） |
 | `prc_config.h` / `prc_config.c` | カーネルとのインタフェース（OS 割込み禁止，割込み優先度マスク，割込みの許可・禁止・属性，`activate_context`） |
 | `prc_support.S` | トラップの入口と出口，ディスパッチャ，アイドル，`start_r`，フック呼び出しのスタック切り替え |
@@ -114,6 +114,14 @@ RISC-V RV32（CLIC つき，M モードだけ）に共通の処理を置く．**
 
 ターゲット依存部は `target_initialize()` の中で，チップの初期化（割込みの線をすべて禁止に
 する等）の後に `prc_initialize()`（`mtvec` / `mtvt` の設定）を呼ぶこと．
+
+`start.S` も `.bss` のゼロ埋めの後（`main` の前）に `mtvec` / `mtvt` をカーネルのトラップの
+入口 `kernel_trap_entry` にする．`main` の中，StartOS の前の CPU 例外を `exc_before_start`
+（無限ループ）で受けるため（`doc/porting.txt` の「StartOS 前の CPU 例外」）．以前は
+`prc_initialize()` まで前の段（ESP32-P4 ではブートローダが残した ROM の入口）のままで，
+StartOS の前の例外はカーネルの入口を通らなかった（`doc/esp32p4_notes.md` 16 章）．
+割込みはこの時点では `mstatus.MIE` = 0 なので来ない．入口は弱参照で，カーネルを
+リンクしないプログラム（立ち上げ用など）では 0 になり，設定を飛ばす．
 
 ## 立ち上げ用プログラムのためのトラップ（`clic_trap.S`）
 

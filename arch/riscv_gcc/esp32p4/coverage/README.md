@@ -156,6 +156,9 @@ python3 utils/esp32p4/cov_run.py --build obj/obj_m5stamp_esp32p4_cov \
   設定・開始してから再開する．**スタートアップの最初の命令から測れる**
   （`.bss` のゼロ埋めのループが `.bss` の語数ちょうど回る: 5,864 回 = 23,456 / 4）．
 - `--no-trace` でトレースを取らない（比較用）．gcov は取る．
+- 止めた時点（gcov を読む直前）の `pc`，`mtvec`，`mcause`，`mepc`，`mtval`，`mstatus` を
+  `run.json` の `halt_regs` に残す．`--peek sym1,sym2` で指定した変数（ELF のシンボル）を
+  1 語ずつ読んで `halt_mem` に残す（戻らない経路の判定用．exc_test が使う）．
 - 実行ディレクトリに，結果の解析に要るものをすべて写す（ELF，.lst，.gcno）．
   build ディレクトリを作り直しても後から解析できる．
 
@@ -214,8 +217,8 @@ python3 utils/coverage/cov_report.py --out report runs/a runs/b ...    # 足し�
 | `c/<ソース>.txt` | C の注釈つきソース（足し合わせた後の値．書式は `gcov -b -c -g` に準じる） |
 | `asm/<ソース>.txt` | アセンブリの注釈つきソース（行ごとの実行回数）と命令ごとの一覧（アドレス，関数 + オフセット，回数） |
 | `gcov/<翻訳単位>.<ハッシュ>.gcov` | `riscv32-esp-elf-gcov -b -c -g` 自身の出力（5 章の組ごと） |
-| `uncovered.txt` | 未実行の行・関数・通らなかった分岐・満たされなかった条件・未実行の命令（連続する命令はまとめる） |
-| `summary.json` | 数値（検証用．関数ごと・行ごとの回数，命令ごとの回数） |
+| `uncovered.txt` | 未実行の行・関数・通らなかった分岐・満たされなかった条件（実行した行のもの）・未実行の行にある分岐と条件の件数・未実行の命令（連続する命令はまとめる） |
+| `summary.json` | 数値（検証用．関数ごと・行ごとの回数，命令ごとの回数．`uncovered_branches` / `uncovered_conditions` は通らなかった分岐・満たされなかった条件の結果を未実行の行のものも含めて 1 件ずつ並べたもので，件数は summary の（全体 - 通った数）と一致する） |
 
 読み方:
 
@@ -425,6 +428,22 @@ python3 arch/riscv_gcc/esp32p4/coverage/cov_check.py --jobs 8 --boot-log ../run.
   モニタリング・`return_main` などの分だけ命令が多い．
 - 未実行の分類は `doc/esp32p4_notes.md` 15 章．レポート一式は
   `/home/honda/TOPPERS/atk2_p4_coverage_aktsp/`（リポジトリ外）．
+
+### 8.5 CPU 例外の残りの経路（フェーズ 7，2026-12-06）
+
+AKTSP で通らなかった `prc_support.S` の 628（32 ビット命令の例外），634〜636（`exc_fatal`），
+638（`exc_before_start`）を，AKTSP の `CPU_EXC_INSN32=1`（cpu_exception の 2 群）と
+試験プログラム `target/m5stamp_esp32p4_gcc/exc_test/`（`exc_test_run.py` が `cov_run.py` で
+実行する）で通した．どちらの実行ディレクトリも AKTSP のものと足せる．
+
+| | AKTSP 281 | + `CPU_EXC_INSN32` 5 + exc_test 5 |
+|---|---:|---:|
+| アセンブリ 命令 | 802/827（未実行 25） | 818/827（未実行 9） |
+| C（AKTSP の分母） | 行 1,575/1,631，分岐 720/777，条件 703/784 | 同じ |
+
+フェーズ 6 から `start.S` が 6 命令増えた（`mtvec` の設定）．未実行の分岐・条件の 1 件ずつの
+分類と結果の詳細は `doc/esp32p4_notes.md` 16 章．戻らない経路の判定には `cov_run.py --peek`
+（止めた時点のカーネルの変数）と `run.json` の `halt_regs` を使う．
 
 ## 9. 既知の制約・未確認
 

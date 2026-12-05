@@ -255,6 +255,10 @@ Everything under "HSB RH850F1K (ccrh)" below applies here too (same toolchain, s
     - AKTSP 側は `run_suite.sh` の `COVERAGE=1 COV_OPENOCD=HOST:PORT`（`run_test.py --coverage`）．計装でロード領域に入らないテストは `Makefile.cov` の `COV_SPLIT=1|2`（計装する翻訳単位を半分ずつ）で 2 回流す
     - 実行ごとの検証は `arch/riscv_gcc/esp32p4/coverage/cov_check.py`（トレースと gcov で同じ出来事を数えて比べる）．これで，`cov_report.py` の call の推定が割込み・例外をはさむと二重に数える不具合が見つかり直した（影の戻り番地スタック）
     - OpenOCD の `reset halt` の後に `_start` で止まらないことが 1 回あった（原因未確認．`cov_session.py` の `arm()` がやり直す）．未実行の分類は notes 15 章．レポート一式はリポジトリ外の `../atk2_p4_coverage_aktsp/`
+  - **フェーズ 7（CPU 例外の残りの経路）完了**: 32 ビット命令の例外は AKTSP の `CPU_EXC_INSN32=1`（cpu_exception の 2 群）と試験プログラム `target/m5stamp_esp32p4_gcc/exc_test/`（`exc_test_run.py`．命令の取り出しの例外，StartOS 前の例外も）で通し，アセンブリの未実行は 25 → 9 命令（残りは A と C）
+    - StartOS 前の CPU 例外が ROM の入口へ行っていた（`mtvec` の設定が `prc_initialize` だけだった）．`start.S` が `main` の前に `kernel_trap_entry` を設定するよう直した（`trap_entry` は `prc_rename.h` で付け替わるので include が要る）
+    - 戻らない経路は `cov_run.py --peek` で止めた時点の pc とカーネルの変数を読んで判定する．エミュレータは `csrrw x0, 0x000, x0` で例外にならない（実機はなる．AKTSP の 32 ビット版は `csrrw x0, cycle, x0` を使う）
+    - 未実行の分岐 57・条件 81 を 1 件ずつ A/B/C に分類（`cov_report.py` の `summary.json` の `uncovered_branches` / `uncovered_conditions`．`doc/esp32p4_notes.md` 16 章）
 - RH850 で GCC (v850-elf 16.2) による gcov カバレッジ取得 **(HSB RH850F1K で実機確認済み; F1KM-S1 は実機で 3 分動かしてカウンタ読出しまで確認，UART 経由の回数照合は未実施)**
   - CC-RH には計装オプションが無く，CS+ のカバレッジはシミュレータ専用のため GCC でビルドして測る
   - ツール一式は `arch/v850_gcc/gcov/` (`Makefile.gcov` を build ディレクトリの Makefile 末尾で include)
