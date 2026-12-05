@@ -19,4 +19,5 @@ ba2a15f024f03fc21dae5d6684f585fa9d2b96eab256d9cb7662e389df1afe8a  include/soc/lp
 42a6a5df05a366853578bb00fc29298eaf929eae35b71053ab50a1ceef0e3196  include/soc/lp_clkrst_reg.h  <-  components/soc/esp32p4/register/hw_ver1/soc/lp_clkrst_reg.h
 5ccec01ae9c61bb9a2d13f3999174b75abd6efeff3bd290e5a7c7ac6b9dcf8c6  include/soc/hp_system_reg.h  <-  components/soc/esp32p4/register/hw_ver1/soc/hp_system_reg.h
 b587cd29f4635b4dcc8b2ec632a5e3b11f92bf0de30359ed2f7ed0fb9bb6bb3f  include/soc/lp_system_reg.h  <-  components/soc/esp32p4/register/hw_ver1/soc/lp_system_reg.h
+0ee6ee6a6fab247407e6b1957926b4da7a28897c06ba7f72bec634ddbfb2aaa1  include/soc/trace_reg.h  <-  components/soc/esp32p4/register/hw_ver1/soc/trace_reg.h
 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30  LICENSE  <-  LICENSE

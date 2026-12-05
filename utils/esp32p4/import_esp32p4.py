@@ -56,6 +56,8 @@ FILES = [
     (f'{_REG}/lp_clkrst_reg.h',             'include/soc/lp_clkrst_reg.h'),
     (f'{_REG}/hp_system_reg.h',             'include/soc/hp_system_reg.h'),
     (f'{_REG}/lp_system_reg.h',             'include/soc/lp_system_reg.h'),
+    # トレースエンコーダ (HP コア)
+    (f'{_REG}/trace_reg.h',                 'include/soc/trace_reg.h'),
 ]
 LICENSE_SRC = 'LICENSE'
 
