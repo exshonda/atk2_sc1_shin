@@ -54,9 +54,12 @@ $  （kernel_esp32p4_intmtx_tbl）として Os_Lcfg.c に出力する．
 $
 
 $
-$  有効な割込み番号（割込み源 0〜135）
+$  有効な割込み番号（割込み源 0〜127）
 $
-$INTNO_VALID = RANGE(0, 135)$
+$  rev v1.x の割込みマトリクスにマップのレジスタがあるのは割込み源 0〜127
+$  （0x500D6000〜0x500D61FC）．128〜135 は v3.x の割込み源で，v1.x ではその番地に
+$  状態レジスタとクロックゲートのレジスタがある（doc/esp32p4_notes.md 11 章）
+$INTNO_VALID = RANGE(0, 127)$
 $INTNO_CONTROLLABLE = INTNO_VALID$
 $INTNO_CREISR2_VALID = INTNO_VALID$
 

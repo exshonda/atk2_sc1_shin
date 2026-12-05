@@ -80,6 +80,13 @@
  */
 #define ESP32P4_INTMTX_DISCONNECT	6U
 
+/*
+ *  rev v1.x で割込みマトリクスにマップのレジスタがある割込み源の数（0〜127）．
+ *  列挙型の 133〜135 は v3.x だけの割込み源で，v1.x ではその番地
+ *  （0x500D6200〜）に INTR_STATUS や CLOCK_GATE のレジスタがある
+ */
+#define ESP32P4_V1_TNUM_INTMTX		128U
+
 #ifndef TOPPERS_MACRO_ONLY
 
 #include <stdint.h>

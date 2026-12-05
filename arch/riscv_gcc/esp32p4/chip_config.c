@@ -54,6 +54,7 @@
  *  割込み番号の範囲が割込み源の列挙型と合っていること
  */
 _Static_assert(ETS_MAX_INTR_SOURCE == TNUM_INT, "TNUM_INT must equal ETS_MAX_INTR_SOURCE");
+_Static_assert(ETS_ASSIST_DEBUG_INTR_SOURCE + 1 == ESP32P4_V1_TNUM_INTMTX, "last v1.x source");
 _Static_assert(CLIC_LEVEL_TO_THRESH(TBITW_CLIC_LEVEL, 2) == 0x5f, "threshold formula");
 
 /*
@@ -114,7 +115,7 @@ chip_initialize(void)
 	 *  割込みマトリクス: すべての割込み源を切り離してから，cfg が生成した
 	 *  接続表どおりにつなぐ
 	 */
-	for (i = 0U; i < TNUM_INT; i++) {
+	for (i = 0U; i < ESP32P4_V1_TNUM_INTMTX; i++) {
 		REG_WRITE(DR_REG_INTERRUPT_CORE0_BASE + 4U * i, ESP32P4_INTMTX_DISCONNECT);
 	}
 	for (p_route = kernel_esp32p4_intmtx_tbl;
