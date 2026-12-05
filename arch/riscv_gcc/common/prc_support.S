@@ -308,7 +308,7 @@
  *  割込みでも例外でも，ハードウェアは mstatus.MIE = 0 にしてここへ来る．
  *  割込みのときは mil が受け付けた割込みのレベルになっている．
  */
-	.section .text.kernel_trap_entry, "ax"
+	.section .text.prc_asm.trap_entry, "ax"
 	.balign	64
 	.globl	trap_entry
 	.type	trap_entry, @function
@@ -663,7 +663,7 @@ stack_monitoring_error:
  *  タスクコンテキスト・OS 割込み禁止状態・（モデル上の）割込み優先度
  *  マスク全解除状態で呼ばれる
  */
-	.section .text.kernel_dispatch, "ax"
+	.section .text.prc_asm.dispatch, "ax"
 	.balign	4
 	.globl	dispatch
 	.type	dispatch, @function
@@ -876,7 +876,7 @@ stack_change_and_call_func_2:
  *  印（ESP32-P4 の MEXSTATUS.EXPT_VLD）が消えず，次の例外でロックアップした
  *  ので，先に chip_exc_allow_nest で消す．
  */
-	.section .text.kernel_return_main, "ax"
+	.section .text.prc_asm.return_main, "ax"
 	.balign	4
 	.globl	return_main
 	.type	return_main, @function

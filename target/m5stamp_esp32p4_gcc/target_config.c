@@ -93,7 +93,15 @@ target_initialize(void)
 
 /*
  *  ターゲット依存の終了処理
+ *
+ *  カバレッジ計測用のビルド（arch/riscv_gcc/esp32p4/coverage/Makefile.cov
+ *  で COV_DUMP_AT_EXIT=true）では，終了時に gcov の計測値を
+ *  USB-Serial/JTAG に出す（OpenOCD で読めないときの保険）．
  */
+#ifdef TOPPERS_COV_DUMP_AT_EXIT
+extern void	gcov_dump(void);
+#endif /* TOPPERS_COV_DUMP_AT_EXIT */
+
 void
 target_exit(void)
 {
@@ -120,6 +128,10 @@ target_exit(void)
 	return_main();
 #endif /* ENABLE_RETURN_MAIN */
 
+#ifdef TOPPERS_COV_DUMP_AT_EXIT
+	/* ENABLE_RETURN_MAIN では上で main へ戻るので，ここには来ない */
+	gcov_dump();		/* この後は計装したコードを通らない */
+#endif /* TOPPERS_COV_DUMP_AT_EXIT */
 	while (1) {
 	}
 }

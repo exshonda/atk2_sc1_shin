@@ -1,0 +1,9 @@
+# sample1: 周期の精度 (MainCycArm の満了 500 回 = 5 秒ごとに 1 行，4 行)
+# トレースの有無で，PC の時刻で測った間隔が変わらないことを見る
+mark start
+cmd 1
+cmd a
+wait Task1 ACTIVATE
+cmd 6
+wait 4/4: 5sec elapsed 40
+mark end

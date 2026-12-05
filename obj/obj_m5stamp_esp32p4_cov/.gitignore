@@ -1,0 +1,4 @@
+# ビルド生成物はすべて除外し，Makefile だけを追跡する
+*
+!Makefile
+!.gitignore

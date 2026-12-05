@@ -1,0 +1,23 @@
+# sample1 の合算の確認 (2/2): アラーム・カウンタ・CPU 例外・スケジュールテーブル
+# (タスクは起動しない)
+mark start
+cmd b
+cmd B
+cmd n
+sleep 1
+cmd h
+cmd c
+cmd C
+cmd x
+wait ProtectionHook
+cmd t
+wait schedule table sample routine IN
+cmd s
+cmd g
+cmd iiiii
+cmd f
+cmd t
+wait schedule table sample routine OUT
+cmd D
+sleep 1
+mark end
