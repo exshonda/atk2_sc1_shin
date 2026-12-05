@@ -74,7 +74,7 @@ RISC-V RV32（CLIC つき，M モードだけ）に共通の処理を置く．**
 
 | 名前 | 内容 | ESP32-P4 |
 |---|---|---|
-| `TMIN_INTNO` / `TMAX_INTNO` / `TNUM_INT` | 割込み番号（`OsIsrInterruptNumber`）の範囲 | 割込み源 0〜135 |
+| `TMIN_INTNO` / `TMAX_INTNO` / `TNUM_INT` | 割込み番号（`OsIsrInterruptNumber`）の範囲 | 割込み源 0〜135（cfg が受け付けるのは 0〜127） |
 | `TBITW_CLIC_LEVEL` | CLIC のレベルのビット数（nlbits） | 3 |
 | `TMIN_CLIC_LINE` / `TMAX_CLIC_LINE` / `TNUM_CLIC_LINE` | カーネルが使う CLIC の線の範囲（`mcause` の割込み番号） | 16 / 47 / 32 |
 | `chip_clic_set_thresh(thresh)` | しきい値（8bit）を書く．**戻ったときには効いていること** | `CLIC_INT_THRESH_REG[31:24]` に書いて読み戻す |

@@ -332,9 +332,90 @@ IDF の `SOC_SYSTIMER_ALARM_MISS_COMPENSATE`（`soc_caps.h:637`）の記述と�
   エミュレータの標準入力は UART0 につながり，USB-Serial/JTAG の受信には届かないので，
   コマンドの試験と時間の測定はしていない．
 
+## 11. フェーズ 4: AKTSP で見つかったこと（2026-12-06）
+
+ATK2 のテストスイート AKTSP（`aktsp_shin` の `library/target/m5stamp_esp32p4_gcc/`）を
+実機とエミュレータで流した．手順と結果の表はそちらの README．ここには ESP32-P4 と
+本移植について新たに確定した事実を書く．
+
+### 11.1 テスト用の割込みの起こし方 [確定]
+
+- AKTSP の割込み番号（`AKTSP_INTNO_A`〜`N`，`HWCNT`）には，誰も使わない周辺
+  （H264 とその DMA，JPEG，PPA，ISP．割込み源 95, 96, 100, 115〜126）を当て，
+  cfg が CLIC の線につなぐ．
+- 発生は，CLIC の線の `ATTR` をエッジ検出（trig[0] = 1）にしてから `IP` に 1 を書く．
+  レベル検出の線の `IP` は入力に従うので書いても残らない．非ベクタ（SHV = 0）の
+  エッジ検出の線の `IP` は受け付けても消えないので，ISR の先頭（`AktspClearIntRequest`）で
+  0 を書く．実機・エミュレータとも，この方法で syssrv_test の割込み関係が通った．
+- CLIC の線のレジスタはバイト単位（`BYTE_CLIC_INT_IP_REG` / `IE` / `ATTR`）で読み書きできる．
+
+### 11.2 例外の処理中の印 MEXSTATUS.EXPT_VLD とロックアップ [確定]
+
+- HP コアは例外を受け付けると `MEXSTATUS`（CSR 0x7E1）の bit5（`EXPT_VLD`）を 1 にし，
+  例外からの復帰の `mret`（`mcause` の割込みビットが 0）で 0 に戻す．
+  `EXPT_VLD` = 1 のまま次の例外が起きると CPU が止まる（ロックアップ．リセットはされず，
+  出力が止まったままになった）．IDF の `RESET_REASON_CPU_LOCKUP` の説明
+  「exception inside the exception handler」と合う．
+- 実測（`MEXSTATUS` を起動ごとに読んだ）: 起動直後 0x2410，例外の処理中から
+  割込みビット 1 の `mret` で抜けた後 0x2c30（`EXPT_VLD` = 1 のまま），
+  例外からの復帰の形の `mret` を先に挟むと 0x2c10．
+- `csrc 0x7e1, 0x20` では消えなかった（命令が入っていることを逆アセンブルで確認したうえで
+  0x2c30 のまま）．
+- 対策（`chip_asm.inc` の `chip_exc_allow_nest`）: 例外の入口で情報を保存した後，
+  `mepc` を直後の命令，`mcause` を「例外，mpie = 0，mpp = M」にして `mret` する．
+  プロテクションフックの中の例外（→ `E_OS_PROTECTION_FATAL`）が処理できるようになった
+  （修正前はハング．入口の対策だけを外した版で再びハングすることも確かめた）．
+
+### 11.3 mret と mil [確定]
+
+- 例外の処理中（`mcause` の割込みビットが 0）に `mcause.mpil` = 0 にして `mret` しても，
+  **mil は元のまま**だった（C1ISR の中の例外からシャットダウンして main に戻った後，
+  `mintstatus` = 0xdf000000．次の StartOS 以降，レベル 6 以下の割込みが入らない）．
+- 割込みビットを 1 にした `mcause`（mpil = 0）で `mret` すると mil = 0 になった．
+  8 章 E3（割込みの処理中の `mret`）と合わせると，**`mret` が mil を `mcause.mpil` に
+  戻すのは `mcause` の割込みビットが 1 のときだけ**と見られる（**推測**: 割込みビット 0 で
+  mpil が非 0 の場合は試していない）．
+- 本移植で mil を変える `mret` は，割込みの出口のディスパッチ（割込みの `mcause`）と
+  `return_main`（割込みビットを立てる）だけ．例外からの復帰は mil を変える必要がない．
+
+### 11.4 移植の不具合（AKTSP で見つけて直したもの）
+
+| 不具合 | 症状（AKTSP） | 修正 |
+|---|---|---|
+| 割込みの許可・禁止で `IP` を 0 にしていた | 禁止中に立った要求が `EnableInterruptSource` で消え，ISR が起動しない（DisableInterruptSource_nml_1/2） | `chip_config.h`: `IE` のバイトだけを書く |
+| スタックモニタリングが無効だと `kernel_ostk` が `--gc-sections` で消える | pass3 の `kernel_check.tf` の `PEEK` で cfg_py が例外終了（modistarc，cpu_exception がビルドできない） | `Makefile.prc`: `-Wl,--undefined=kernel_ostk` |
+| C2ISR から戻ったときにマジックナンバーを調べていなかった | ISR の中で壊して戻るスタックオーバフローを検出しない（stack_monitoring NM_4，illegal_terminate_c2isr，additional stack_monitoring_005） | `prc_support.S`: ISR から戻った時点で検査（V850 依存部と同じ） |
+| 例外の処理中の例外でロックアップ | プロテクションフックの中の例外でハング（additional EnableAllInterrupts_N_002_0018 等，cpu_exception notmerge） | 11.2 |
+| `return_main`（強制マージ用に本フェーズで追加）で mil が戻らない | C1ISR の中の例外の次のテストで割込みが入らない | 11.3 |
+| 割込みマトリクスの切り離しで，v1.x に無い割込み源 128〜135 の番地にも書いていた（潜在） | 目に見える失敗なし．`INTERRUPT_CORE0_CLOCK_GATE_REG`（0x500D6210）の `REG_CLK_EN` が 1 → 0 になっていた（実測） | `chip_config.c`: 0〜127 だけ．`chip.tf`: 128〜135 を cfg のエラーにする |
+
+上の 5 件は「直す前の版で FAIL，直した版で PASS」を実機で確かめた（aktsp_shin の README）．
+最後の 1 件は，レジスタの値（修正前 0x0，修正後 0x1）と，割込み番号 130 の ISR が
+修正前は cfg を通り修正後は `illegal OsIsrInterruptNumber(130)` になることで確かめた．
+
+### 11.5 AKTSP の結果とエミュレータとの違い
+
+最終版（本章の修正をすべて入れた版）で，SC1 の全テスト群 11,248 件（YAML 11,166）を
+実機とエミュレータで流した結果は同じ: PASS 11,246，FAIL 1（additional_test の
+ShutdownOS_E_002_0005．ShutdownHook の中の ShutdownOS が戻ることを期待するテストで，
+カーネル共通部はシャットダウンを続ける．AKTSP 側にも同名の手書きテスト（nontesry_test）が
+あり，TESRY 版は判定できない），実行不可 1（ActivateTask_modistarc_0003．1 件で
+ロード領域を約 270KB（-O2）使い，L2MEM のロード領域約 179KB に入らない）．
+
+修正の途中で見えた，エミュレータ（esp-emulator v1.4.0）と実機の違い:
+
+| 項目 | 実機 | エミュレータ |
+|---|---|---|
+| 例外の処理中の例外（11.2） | ロックアップ（ハング） | 普通に例外を受け付ける（`MEXSTATUS.EXPT_VLD` のロックアップを再現しない．修正前の版の EnableAllInterrupts_N_002_0018 が実機ではハング，エミュレータでは PASS） |
+| 例外の処理中からの `mret` で mil が戻らない（11.3） | 戻らない | 同じ（再現する） |
+| 割込みの許可で保留が消える（11.4 の 1 件目） | 消える | 同じ |
+| 1 ブロックの実行時間 | 書き込みを含め 5 秒前後（syssrv: 127 ブロックで 655 秒．全群で約 35 分） | 9 秒前後（起動ごとに eFuse を作り直す．syssrv: 1147 秒．全群で約 52 分） |
+| SYSTIMER の周期 | — | AKTSP はダミーのハードウェアカウンタ（ソフトウェアの割込み）を使うので，7 章の 2 倍速は結果に影響しない |
+
 ## 更新履歴
 
 - 2026-12-05: フェーズ 0（1〜5 章）．
 - 2026-12-05: フェーズ 1（4 章の WDT を確定，5 章のコンソール，7 章のエミュレータ）．
 - 2026-12-05: フェーズ 2（1〜3 章を実機で確定，7 章に CLIC とタイマの再現度）．
 - 2026-12-05: フェーズ 3（5 章の CPU クロックと core1 を確定，8〜10 章を追加）．
+- 2026-12-06: フェーズ 4（11 章．AKTSP で見つけた不具合と，MEXSTATUS・mret と mil の挙動）．

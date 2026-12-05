@@ -3,7 +3,8 @@
 TOPPERS/ATK2 SC1 を ESP32-P4（HP コア，RISC-V）に移植するためのターゲット．
 ESP-IDF には依存しない（ブートローダのバイナリとレジスタ定義だけを使う）．
 
-**状態: フェーズ 3 完了．ATK2 SC1 の sample1 が実機で動く．**
+**状態: フェーズ 4 完了．ATK2 SC1 の sample1 が実機で動き，テストスイート AKTSP の SC1 の全テスト群を
+実機とエミュレータで流した（11,248 件中 11,246 件 PASS．下の「テストスイート AKTSP」）．**
 コマンドへの応答，75 秒の連続動作，周期の正しさ（PC の時計との差 0.1% 以内）を実機で確かめた．
 設計の前提と確認記録は [`doc/esp32p4_notes.md`](../../doc/esp32p4_notes.md)（10 章が sample1 の結果）．
 チップ依存部は [`arch/riscv_gcc/esp32p4/README.md`](../../arch/riscv_gcc/esp32p4/README.md)，
@@ -104,6 +105,27 @@ C1ISR を足すときはレベル 3〜7 にする．
   3584 バイト）へ切り替える．`TARGET_MIN_STKSZ` は 512．
 - `main` から `StartOS` と StartupHook までは，リンカスクリプトの `_kernel_stack`
   （8KB）を使う．タスクが動き始めた後は使わない．
+
+## テストスイート AKTSP
+
+ATK2 のテストスイート AKTSP は別リポジトリ `aktsp_shin`（この木と並べて置く）の
+`library/target/m5stamp_esp32p4_gcc/` で動かす．手順・合否判定・結果の表・既知の失敗は
+その README．
+
+```sh
+cd ../aktsp_shin
+T=library/target/m5stamp_esp32p4_gcc
+$T/run_suite.sh all                  # SC1 の全テスト群を実機で（約 35 分）
+$T/run_suite.sh --emu all -- obj/p4emu   # esp-emulator で
+```
+
+- ビルドはこの木の `obj/obj_m5stamp_esp32p4/Makefile` を置換して作る（置換が外れたら止まる）．
+  この Makefile の行を変えるときは `gen_build.sh` の置換も直すこと．
+- 強制マージ（シャットダウンで終わるテストを 1 つのロードモジュールにまとめる）のため，
+  `ENABLE_RETURN_MAIN` を定義すると `target_exit` が main からやり直す（`return_main`）．
+- テスト用の割込みは，使われない割込み源（95, 96, 100, 115〜126）を CLIC の線につなぎ，
+  線をエッジ検出にして `IP` をソフトウェアで立てて起こす．
+- AKTSP で見つけて直した移植の不具合は `doc/esp32p4_notes.md` 11 章．
 
 ## 立ち上げ用プログラム（`bringup/`，カーネルなし）
 

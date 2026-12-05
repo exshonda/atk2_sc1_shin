@@ -22,7 +22,8 @@ ESP32-P4 **rev v1.x** の HP コア core0（RISC-V RV32IMAFC，CLIC）で ATK2 �
 ## 割込み番号と割込みマトリクス
 
 - **割込み番号（`OsIsrInterruptNumber`）は割込みマトリクスの割込み源の番号**
-  （`vendor/.../soc/interrupts.h` の `ETS_*_INTR_SOURCE`．0〜135）．
+  （`vendor/.../soc/interrupts.h` の `ETS_*_INTR_SOURCE`．C の範囲は列挙型に合わせて 0〜135 だが，
+  rev v1.x でマップのレジスタがあるのは 0〜127 なので，cfg（`chip.tf` の `INTNO_VALID`）は 0〜127 だけを受け付ける）．
   例: USB-Serial/JTAG = 22，SYSTIMER のアラーム 0/1/2 = 53/54/55．
   列挙型は行を数えると 1 ずれるので，値は C の `_Static_assert` で確かめる
   （`target_config.c`，`target_hw_counter.c`）．
@@ -30,7 +31,7 @@ ESP32-P4 **rev v1.x** の HP コア core0（RISC-V RV32IMAFC，CLIC）で ATK2 �
   割込み源を番号の小さい順に線 16, 17, ... へ割り当て（32 本を超えたら cfg のエラー），
   `Os_Lcfg.c` に接続表 `kernel_esp32p4_intmtx_tbl[]`（{割込み源, 線}，終端は
   `ESP32P4_INTMTX_END`）を出す．実行時に割り当てる仕組みは無い．
-- `chip_initialize()` は，全 136 の割込み源を「切り離し」（値 6 = 内部の線 6．外部の線に
+- `chip_initialize()` は，rev v1.x の 128 の割込み源（0〜127）を「切り離し」（値 6 = 内部の線 6．外部の線に
   来ないことを実測済み）にしてから，接続表どおりにつなぐ．CLIC の線 0〜47 は
   すべて禁止にしてから始める（カーネルが `x_config_int` で必要な線だけ設定・許可する）．
 - マトリクスに書く値は CLIC の線番号そのもの（`doc/esp32p4_notes.md` 2 章）．

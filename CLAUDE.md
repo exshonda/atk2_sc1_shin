@@ -235,7 +235,7 @@ Everything under "HSB RH850F1K (ccrh)" below applies here too (same toolchain, s
 - **ICU IELSR.IR must be cleared** in each ISR after handling, otherwise the interrupt re-enters in a tight loop. Wrappers in `target_config.c` and `target_hw_counter.c` call `R_BSP_IrqStatusClear()` accordingly.
 
 ## 開発項目
-- ESP32-P4（M5Stamp P4，rev v1.3）へ移植する **(フェーズ 3 完了: sample1 が実機で動作)**
+- ESP32-P4（M5Stamp P4，rev v1.3）へ移植する **(フェーズ 4 完了: AKTSP の SC1 全テスト群を実機とエミュレータで実行)**
   - プロセッサ依存部 `arch/riscv_gcc/common/`（RISC-V + CLIC．チップ固有の処理を書かない），チップ依存部 `arch/riscv_gcc/esp32p4/`，ターゲット依存部 `target/m5stamp_esp32p4_gcc/`，build ディレクトリ `obj/obj_m5stamp_esp32p4/`
   - ESP-IDF に依存しない（使うのはブートローダのバイナリと `vendor/` のレジスタ定義だけ．vendor は `utils/esp32p4/import_esp32p4.py` で取り込み，手で編集しない）．すべて L2MEM（XIP なし）
   - 割込み番号は割込みマトリクスの割込み源の番号．CLIC の線は cfg（`chip.tf`）が静的に割り当て，接続表を生成する．優先度 p = CLIC のレベル p，OS 割込み禁止はしきい値 `(l << 5) | 0x1f`（下位を 1 で埋めないと同じレベルが止まらない）
@@ -243,6 +243,8 @@ Everything under "HSB RH850F1K (ccrh)" below applies here too (same toolchain, s
   - MAIN_HW_COUNTER は SYSTIMER（1 ティック 1us）．CPU クロックはブートローダの 90MHz のまま．core1 は起動時に止め直す
   - **cfg_py は `.tf` の `$ERROR$` で終了コード 0 を返す**（pass2/pass3 の検査が失敗してもビルドが通る．全ターゲット共通の現行バグ．cfg_py は未修正）．`obj/obj_m5stamp_esp32p4/Makefile` は cfg の標準エラーに `error:` が出たら失敗にしている
   - 実機のログ: `/dev/ttyACM0`（USB-Serial/JTAG）．開く前に `fuser` で他の読み手がいないことを確かめる．リセット直後の約 1 秒は USB の再接続で出力が失われる
+  - **AKTSP（フェーズ 4）**: テストスイートは `../aktsp_shin` の `library/target/m5stamp_esp32p4_gcc/`（`run_suite.sh all` で実機，`--emu` でエミュレータ．手順・判定・結果はその README）．11,248 件中 11,246 件 PASS（実機・エミュレータとも同じ）．FAIL は additional_test の ShutdownOS_E_002_0005（ShutdownHook 中の ShutdownOS．AKTSP 側でも手書きテスト扱い）だけ，ActivateTask_modistarc_0003 は 1 件で L2MEM のロード領域（約 179KB）に入らず実行不可
+  - AKTSP で見つけて直した移植の不具合: 割込みの許可・禁止で保留を消していた，C2ISR から戻ったときのスタックのマジックナンバー検査が無かった，スタックモニタリング無効で `kernel_ostk` が消えて pass3 が止まる，例外の処理中の例外でロックアップ（`MEXSTATUS.EXPT_VLD`），例外の処理中からの `mret` で mil が戻らない（ほかに潜在バグ 1 件: v1.x に無い割込み源のマップの番地への書き込み）．AKTSP の強制マージのため `ENABLE_RETURN_MAIN` に対応（`doc/esp32p4_notes.md` 11 章）
   - 詳細は [`doc/esp32p4_notes.md`](doc/esp32p4_notes.md)，[`target/m5stamp_esp32p4_gcc/README.md`](target/m5stamp_esp32p4_gcc/README.md)
 - RH850 で GCC (v850-elf 16.2) による gcov カバレッジ取得 **(HSB RH850F1K で実機確認済み; F1KM-S1 は実機で 3 分動かしてカウンタ読出しまで確認，UART 経由の回数照合は未実施)**
   - CC-RH には計装オプションが無く，CS+ のカバレッジはシミュレータ専用のため GCC でビルドして測る
