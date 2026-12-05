@@ -242,7 +242,7 @@ Everything under "HSB RH850F1K (ccrh)" below applies here too (same toolchain, s
   - 割込み番号は割込みマトリクスの割込み源の番号．CLIC の線は cfg（`chip.tf`）が静的に割り当て，接続表を生成する．優先度 p = CLIC のレベル p，OS 割込み禁止はしきい値 `(l << 5) | 0x1f`（下位を 1 で埋めないと同じレベルが止まらない）
   - 割込みの出口でのディスパッチは `mcause.mpil = 0` にして `mret` でディスパッチャへ抜ける（mil を戻すため）
   - MAIN_HW_COUNTER は SYSTIMER（1 ティック 1us）．CPU クロックはブートローダの 90MHz のまま．core1 は起動時に止め直す
-  - **cfg_py は `.tf` の `$ERROR$` で終了コード 0 を返す**（pass2/pass3 の検査が失敗してもビルドが通る．全ターゲット共通の現行バグ．cfg_py は未修正）．`obj/obj_m5stamp_esp32p4/Makefile` は cfg の標準エラーに `error:` が出たら失敗にしている
+  - cfg_py は `.tf` の `$ERROR$` で終了コード 1 を返す（以前は 0 を返し，pass2/pass3 の検査が失敗してもビルドが通っていた．全ターゲットに効く修正）．`obj/obj_m5stamp_esp32p4/Makefile` の `CFG_CHECK_ERR`（cfg の標準エラーに `error:` が出たら失敗）は二重の守りとして残してある
   - 実機のログ: `/dev/ttyACM0`（USB-Serial/JTAG）．開く前に `fuser` で他の読み手がいないことを確かめる．リセット直後の約 1 秒は USB の再接続で出力が失われる
   - **AKTSP（フェーズ 4）**: テストスイートは `../aktsp_shin` の `library/target/m5stamp_esp32p4_gcc/`（`run_suite.sh all` で実機，`--emu` でエミュレータ．手順・判定・結果はその README）．11,248 件中 11,246 件 PASS（実機・エミュレータとも同じ）．FAIL は additional_test の ShutdownOS_E_002_0005（ShutdownHook 中の ShutdownOS．AKTSP 側でも手書きテスト扱い）だけ，ActivateTask_modistarc_0003 は 1 件で L2MEM のロード領域（約 179KB）に入らず実行不可
   - AKTSP で見つけて直した移植の不具合: 割込みの許可・禁止で保留を消していた，C2ISR から戻ったときのスタックのマジックナンバー検査が無かった，スタックモニタリング無効で `kernel_ostk` が消えて pass3 が止まる，例外の処理中の例外でロックアップ（`MEXSTATUS.EXPT_VLD`），例外の処理中からの `mret` で mil が戻らない（ほかに潜在バグ 1 件: v1.x に無い割込み源のマップの番地への書き込み）．AKTSP の強制マージのため `ENABLE_RETURN_MAIN` に対応（`doc/esp32p4_notes.md` 11 章）

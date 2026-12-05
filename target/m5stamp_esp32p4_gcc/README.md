@@ -49,7 +49,7 @@ make emu                       # esp-emulator で動かす (EMU_TIMEOUT=30s)
 ```
 
 - cfg は Python 版（`cfg/cfg_py`）．3 パスの流れは他のターゲットと同じ．
-- cfg_py は `.tf` の `$ERROR$` で終了コード 0 を返すので，この Makefile は cfg の標準エラーに
+- cfg_py は `.tf` の `$ERROR$` で終了コード 1 を返す（以前は 0 だった）．この Makefile はそれに加えて，cfg の標準エラーに
   `error:` が出たら失敗にする（`CFG_CHECK_ERR`）．
 - 端末は USB-Serial/JTAG（`/dev/ttyACM0`）．通信速度の設定は効かない（USB）．
   書き込み直後のリセットでは USB が約 1 秒切れるので，アプリは再接続を待ってから出力する．
