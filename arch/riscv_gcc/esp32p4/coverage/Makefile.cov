@@ -1,0 +1,113 @@
+#
+#  TOPPERS ATK2
+#      Toyohashi Open Platform for Embedded Real-Time Systems
+#      Automotive Kernel Version 2
+#
+#  Copyright (C) 2026 by Center for Embedded Computing Systems
+#              Graduate School of Information Science, Nagoya Univ., JAPAN
+#
+#  上記著作権者は，以下の(1)～(4)の条件を満たす場合に限り，本ソフトウェ
+#  ア（本ソフトウェアを改変したものを含む．以下同じ）を使用・複製・改
+#  変・再配布（以下，利用と呼ぶ）することを無償で許諾する．
+#  (1) 本ソフトウェアをソースコードの形で利用する場合には，上記の著作
+#      権表示，この利用条件および下記の無保証規定が，そのままの形でソー
+#      スコード中に含まれていること．
+#  (2) 本ソフトウェアを，ライブラリ形式など，他のソフトウェア開発に使
+#      用できる形で再配布する場合には，再配布に伴うドキュメント（利用
+#      者マニュアルなど）に，上記の著作権表示，この利用条件および下記
+#      の無保証規定を掲載すること．
+#  (3) 本ソフトウェアを，機器に組み込むなど，他のソフトウェア開発に使
+#      用できない形で再配布する場合には，次のいずれかの条件を満たすこ
+#      と．
+#    (a) 再配布に伴うドキュメント（利用者マニュアルなど）に，上記の著
+#        作権表示，この利用条件および下記の無保証規定を掲載すること．
+#    (b) 再配布の形態を，別に定める方法によって，TOPPERSプロジェクトに
+#        報告すること．
+#  (4) 本ソフトウェアの利用により直接的または間接的に生じるいかなる損
+#      害からも，上記著作権者およびTOPPERSプロジェクトを免責すること．
+#      また，本ソフトウェアのユーザまたはエンドユーザからのいかなる理
+#      由に基づく請求からも，上記著作権者およびTOPPERSプロジェクトを
+#      免責すること．
+#
+#  本ソフトウェアは，AUTOSAR（AUTomotive Open System ARchitecture）仕
+#  様に基づいている．上記の許諾は，AUTOSARの知的財産権を許諾するもので
+#  はない．AUTOSARは，AUTOSAR仕様に基づいたソフトウェアを商用目的で利
+#  用する者に対して，AUTOSARパートナーになることを求めている．
+#
+#  本ソフトウェアは，無保証で提供されているものである．上記著作権者お
+#  よびTOPPERSプロジェクトは，本ソフトウェアに関して，特定の使用目的
+#  に対する適合性も含めて，いかなる保証も行わない．また，本ソフトウェ
+#  アの利用により直接的または間接的に生じたいかなる損害に関しても，そ
+#  の責任を負わない．
+#
+
+#
+#  カバレッジ計測用の追加定義（ESP32-P4: C は gcov，アセンブリはトレース）
+#
+#  ビルドディレクトリの Makefile の「末尾」で include する．
+#
+#      include $(SRCDIR)/arch/riscv_gcc/esp32p4/coverage/Makefile.cov
+#
+#  中でやること:
+#  - arch/riscv_gcc/gcov/Makefile.gcov を読む（カーネル側の C を計装）．
+#    既定の計装は行・分岐・条件（-fcondition-coverage）．最適化は
+#    build ディレクトリの既定（-O2）のまま変えない．
+#  - -frandom-seed を固定し，同じソース・同じオプション・同じ出力パスなら
+#    .o と .gcno がバイト単位で同じになるようにする（付けないと .gcno の
+#    stamp がコンパイルのたびに変わる）．
+#  - トレースエンコーダの書き込み先（L2MEM の .bss とスタックより上）を
+#    esp32p4_trace_buf.ld で確保し，範囲をシンボルとして ELF に残す．
+#    トレースの設定・開始・停止・読み出しは PC から OpenOCD で行う
+#    （utils/esp32p4/trace_ocd.py）．ターゲット側のコードは要らない．
+#  - アセンブリの命令一覧（$(OBJNAME).lst．objdump -d -l の
+#    [__asm_text_start, __asm_text_end) の範囲）を作る．
+#  - COV_DUMP_AT_EXIT=true なら，USB-Serial/JTAG への .gcda のダンプ
+#    （gcov_dump()）をリンクし，target_exit() から呼ぶ（OpenOCD が
+#    使えないときの保険．ShutdownOS の後にだけ出る）．
+#
+#  変数（include の前か make のコマンド行で設定する）:
+#    COV_GCOV_FLAGS    計装オプション（既定: 行・分岐・条件）
+#    COV_RANDOM_SEED   -frandom-seed に渡す文字列（空にすると付けない）
+#    COV_DUMP_AT_EXIT  true で target_exit() から gcov_dump() を呼ぶ
+#    GCOV_OBJS         計装するオブジェクト（Makefile.gcov の既定はカーネル側）
+#
+#  手順とレポートの読み方は同じディレクトリの README.md．
+#
+
+COV_DIR ?= $(SRCDIR)/arch/riscv_gcc/esp32p4/coverage
+COV_GCOV_FLAGS ?= --coverage -fprofile-info-section -fcondition-coverage
+COV_RANDOM_SEED ?= atk2-cov
+COV_TRACE_LDSCRIPT ?= $(COV_DIR)/esp32p4_trace_buf.ld
+
+GCOV_FLAGS := $(COV_GCOV_FLAGS)
+ifneq ($(COV_RANDOM_SEED),)
+  GCOV_FLAGS := $(GCOV_FLAGS) -frandom-seed=$(COV_RANDOM_SEED)
+endif
+
+ifeq ($(COV_DUMP_AT_EXIT),true)
+  GCOV_UART_DUMP = true
+  CDEFS := $(CDEFS) -DTOPPERS_COV_DUMP_AT_EXIT
+endif
+
+include $(SRCDIR)/arch/riscv_gcc/gcov/Makefile.gcov
+
+#
+#  トレースの書き込み先（元のリンカスクリプトの「後」に読む．INSERT は
+#  使わない）
+#
+LDFLAGS := $(LDFLAGS) -T $(COV_TRACE_LDSCRIPT)
+$(OBJFILE): $(COV_TRACE_LDSCRIPT)
+
+#
+#  アセンブリの命令一覧（行番号つき）．レポートの作成に使う
+#
+COV_ASM_RANGE = --start-address=0x$$($(NM) $(OBJFILE) | awk '$$3=="__asm_text_start"{print $$1}') \
+                --stop-address=0x$$($(NM) $(OBJFILE) | awk '$$3=="__asm_text_end"{print $$1}')
+
+all: $(OBJNAME).lst
+
+$(OBJNAME).lst: $(OBJFILE)
+	$(OBJDUMP) -d -l $(COV_ASM_RANGE) $(OBJFILE) > $@.tmp
+	mv -f $@.tmp $@
+
+CLEAN_FILES := $(CLEAN_FILES) $(OBJNAME).lst $(OBJNAME).lst.tmp

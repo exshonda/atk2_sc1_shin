@@ -1,0 +1,19 @@
+# sample1 の合算の確認 (1/2): タスク・リソース・イベント・スケジュール
+# (アラーム・カウンタ・CPU 例外・スケジュールテーブルは送らない)
+mark start
+cmd 1
+cmd a
+wait Task1 ACTIVATE
+cmd z
+cmd k
+cmd K
+cmd 2
+cmd a
+wait Task2 ACTIVATE
+cmd W
+cmd e
+cmd s
+cmd S
+cmd d
+sleep 1
+mark end
