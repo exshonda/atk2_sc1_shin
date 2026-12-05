@@ -236,7 +236,7 @@ Everything under "HSB RH850F1K (ccrh)" below applies here too (same toolchain, s
 - **ICU IELSR.IR must be cleared** in each ISR after handling, otherwise the interrupt re-enters in a tight loop. Wrappers in `target_config.c` and `target_hw_counter.c` call `R_BSP_IrqStatusClear()` accordingly.
 
 ## 開発項目
-- ESP32-P4（M5Stamp P4，rev v1.3）へ移植する **(フェーズ 4 完了: AKTSP の SC1 全テスト群を実機とエミュレータで実行)**
+- ESP32-P4（M5Stamp P4，rev v1.3）へ移植する **(フェーズ 6 完了: AKTSP の SC1 全テスト群を実機とエミュレータで実行し，実機で全体のカバレッジを取った)**
   - プロセッサ依存部 `arch/riscv_gcc/common/`（RISC-V + CLIC．チップ固有の処理を書かない），チップ依存部 `arch/riscv_gcc/esp32p4/`，ターゲット依存部 `target/m5stamp_esp32p4_gcc/`，build ディレクトリ `obj/obj_m5stamp_esp32p4/`
   - ESP-IDF に依存しない（使うのはブートローダのバイナリと `vendor/` のレジスタ定義だけ．vendor は `utils/esp32p4/import_esp32p4.py` で取り込み，手で編集しない）．すべて L2MEM（XIP なし）
   - 割込み番号は割込みマトリクスの割込み源の番号．CLIC の線は cfg（`chip.tf`）が静的に割り当て，接続表を生成する．優先度 p = CLIC のレベル p，OS 割込み禁止はしきい値 `(l << 5) | 0x1f`（下位を 1 で埋めないと同じレベルが止まらない）
@@ -251,6 +251,10 @@ Everything under "HSB RH850F1K (ccrh)" below applies here too (same toolchain, s
     - チップ依存部のリンカスクリプトは `.text.start` と `.text.prc_asm.*`（`prc_support.S` の節）を `.text` の先頭にまとめ `__asm_text_start/end` で囲む．トレースのフィルタの範囲
     - OpenOCD は既定の 2 コアの設定で使う（`ESP_ONLYCPU=1` の下でトレースが詰まった．復旧は RWDT によるチップ全体のリセット `trace_ocd.py chip-reset`）．OpenOCD は examine で core1 のリセットを解除するので，OpenOCD でリセットした起動では `core1: was running at boot` になる
     - 範囲外から戻ってすぐ範囲外へ出る 1 命令の call はトレースに出ない（`cov_report.py` が推定で数える）．詳細は [`arch/riscv_gcc/esp32p4/coverage/README.md`](arch/riscv_gcc/esp32p4/coverage/README.md) と notes 14 章
+  - **フェーズ 6（AKTSP 全体のカバレッジ）完了**: AKTSP の SC1 全テスト群を計装して実機 2 台で実行（281 ブロック，全部トレース・gcov とも欠けなし）．合否は計装なしと全件一致．C 行 96.6%・分岐 92.7%・条件 89.7%・関数 102/106，アセンブリ命令 97.0%（sample1 だけでは 68.5%・52.6%・52.9%・96/127，85.8%）
+    - AKTSP 側は `run_suite.sh` の `COVERAGE=1 COV_OPENOCD=HOST:PORT`（`run_test.py --coverage`）．計装でロード領域に入らないテストは `Makefile.cov` の `COV_SPLIT=1|2`（計装する翻訳単位を半分ずつ）で 2 回流す
+    - 実行ごとの検証は `arch/riscv_gcc/esp32p4/coverage/cov_check.py`（トレースと gcov で同じ出来事を数えて比べる）．これで，`cov_report.py` の call の推定が割込み・例外をはさむと二重に数える不具合が見つかり直した（影の戻り番地スタック）
+    - OpenOCD の `reset halt` の後に `_start` で止まらないことが 1 回あった（原因未確認．`cov_session.py` の `arm()` がやり直す）．未実行の分類は notes 15 章．レポート一式はリポジトリ外の `../atk2_p4_coverage_aktsp/`
 - RH850 で GCC (v850-elf 16.2) による gcov カバレッジ取得 **(HSB RH850F1K で実機確認済み; F1KM-S1 は実機で 3 分動かしてカウンタ読出しまで確認，UART 経由の回数照合は未実施)**
   - CC-RH には計装オプションが無く，CS+ のカバレッジはシミュレータ専用のため GCC でビルドして測る
   - ツール一式は `arch/v850_gcc/gcov/` (`Makefile.gcov` を build ディレクトリの Makefile 末尾で include)

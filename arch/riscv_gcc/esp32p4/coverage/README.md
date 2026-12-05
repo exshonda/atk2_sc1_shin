@@ -226,10 +226,11 @@ python3 utils/coverage/cov_report.py --out report runs/a runs/b ...    # 足し�
   未実行として残る（エラー経路を通らなかったという正しい結果）．
 - **推定で数えた call**: 範囲外の関数から戻った直後の 1 命令が `call` で，すぐまた
   範囲外へ出る場合，エンコーダはその命令を報告しない（14.5 節）．`cov_report.py` は
-  「範囲に戻った番地の直前が call で，範囲を出る直前に報告された命令でもない」ときに
-  その call を 1 回数え，summary に「推定で数えた call」として出す．`prc_support.S` では
-  C2ISR の後の `call exit_isr2` の 1 か所だけが該当し，推定した回数は gcov で数えた
-  `kernel_exit_isr2` の回数と一致した（6 章）．
+  範囲を call で出るたびにその戻り番地を覚えておき，範囲に戻った番地の直前の命令が
+  call で，その call 自身の戻り番地を覚えていた（＝その call に戻ってから，報告されずに
+  また出た）ときに，その call を 1 回数え，summary に「推定で数えた call」として出す．
+  `prc_support.S` では C2ISR の後の `call exit_isr2` が該当し，推定した回数は gcov で数えた
+  `kernel_exit_isr2` の回数と一致した（6 章，AKTSP の 281 回．8.3 節）．
 - **トレースの復元**の行に欠番・復元の誤りがあれば，その区間の実行は数えられていない
   （回数は下限）．
 - C は gcov の行の定義に従う（最適化で消えた行は数えない）．ヘッダのインライン関数は
@@ -338,71 +339,100 @@ C（行・分岐・条件は「実行した / 全体」）:
   送らなかった操作の先にある関数，エラー経路の多く（分岐の未実行のほとんど）．
 - アセンブリ: 6 章の「既知の未実行箇所」がそのまま残る（合計 108 命令）．
 
-## 8. テストスイート（AKTSP）への適用
+## 8. テストスイート（AKTSP）への適用（フェーズ 6）
 
 AKTSP のテストは数百回の書き込み・実行に分かれ，テストごとに `out.arxml`（= `Os_Lcfg.c`）が
-違う．この仕組みはそのまま足し合わせられる（5 章）．AKTSP 側のスクリプトは変えていない
-（フェーズ 4 の完了後に組み込む）．
+違う．この仕組みはそのまま足し合わせられる（5 章）．AKTSP 側（`../aktsp_shin` の
+`library/target/m5stamp_esp32p4_gcc/`）に組み込み，SC1 の全テスト群を実機で流した．
+手順の詳細はその README の「カバレッジ」．
 
-### 8.1 ビルド（`gen_build.sh` の変更案）
-
-生成した Makefile の末尾に 1 行足すだけ．`gen_build.sh` は置換の行数（14）を検査して
-いるので，**その検査の後で**足す．
+### 8.1 使い方
 
 ```sh
-if [ -n "${COVERAGE:-}" ]; then
-  echo 'include $(SRCDIR)/arch/riscv_gcc/esp32p4/coverage/Makefile.cov' >> Makefile
-fi
+# OpenOCD を台ごとに起動しておく（3.1 節．MAC で台を確かめる）
+cd ../aktsp_shin/library/target/m5stamp_esp32p4_gcc
+COVERAGE=1 COV_OPENOCD=127.0.0.1:6666 OUT=../../../obj/p6cov ./run_suite.sh syssrv
+# 全部の後
+python3 utils/coverage/cov_report.py --out report ../aktsp_shin/obj/p6cov/*/b*/cov
+python3 arch/riscv_gcc/esp32p4/coverage/cov_check.py --jobs 8 --boot-log ../run.log \
+    ../aktsp_shin/obj/p6cov/*/b*/cov
 ```
 
-- 生成物に `atk2-sc1.lst` と `objs/*.gcno` が増える．`.gcno` の組は翻訳単位ごとに自動で
-  決まるので，テストごとに build ディレクトリが違ってよい．
-- `-frandom-seed` が固定なので，arxml の違いが `Os_Cfg.h` に及ばなければ，カーネルの
-  `.gcno` はテスト間で同じ組になる（5 章の実測）．フック・スタックモニタリングなどの
-  設定が違うテストでは一部の翻訳単位が別の組になる．
-- メモリ: 計装でロード領域の使用量が約 2 倍になる（sample1 で 20% → 41%）．AKTSP の
-  テストは sample1 より大きいものがある．あふれたらリンクで止まるので，そのテストは
-  `COV_GCOV_FLAGS` から `-fcondition-coverage` を外すか，計装するファイルを分ける．
-  トレースの書き込み先は `.bss` とスタックの残り全部で，64KB 未満ならリンクで止まる．
+- `gen_build.sh`（`COVERAGE=1`）: 生成した Makefile の末尾で `Makefile.cov` を include する
+  （置換の行数の検査の後）．ビルドの後に `atk2-sc1.lst` と新しい `objs/*.gcno` があることを
+  確かめる．
+- `run_test.py --coverage HOST:PORT`: 書き込み（esptool）の後，`utils/esp32p4/cov_session.py`
+  で `reset halt` → `_start` で止めてトレースを開始 → シリアルを開いてから再開 → 判定の後に
+  止めてトレースの残りと gcov のカウンタを読む．テストごとの `<block>/cov/` が 3 章の
+  実行ディレクトリと同じ形になる．`run.log` の最後に `[cov ok: trace N bytes, ...]` を出す．
+- `run_suite.sh`: `COVERAGE` / `COV_OPENOCD` を渡すだけで，ほかは今までどおり．
+  `SKIP_BUILD=1` / `SKIP_RUN=1` でビルドと実行を分けられる（2 台で分担するため）．
 
-### 8.2 実行（`run_test.py` の変更案）
+### 8.2 ロード領域に入らないとき（`COV_SPLIT`）
 
-1. 書き込みは今までどおり esptool（リセットで USB が再接続される）．
-2. 書き込みの後，OpenOCD で `reset halt` → `_start` で止めてトレースを開始 → 再開
-   （`trace_ocd.py stream --arm` をバックグラウンドで起動するか，`cov_run.py` と同じ処理を
-   ライブラリとして呼ぶ）．**このリセットでは USB が再接続されないので，ROM の
-   バナーとブートローダのログがシリアルに出る**．`run_test.py` の判定（最初のリセット
-   以外の ROM のバナーを失敗とする）は，読み始める位置をこのリセットの後にするか，
-   バナーを 1 回分許すように変える必要がある．
-3. テストの終わり（`Kernel Exit...` または判定の終了）で OpenOCD で止め，トレースを
-   止めて残りを読み，`gcov_from_mem.py --openocd ... --halt --outdir <run>/gcda` で
-   カウンタを読む．
-4. 実行ディレクトリ（`cov_run.py` と同じ形: ELF，`.lst`，`gcno/`，`gcda/`，
-   `trace.bin`，`run.json`）をテストごとに残す．
-5. 全部の後に `cov_report.py --out report <run>...` で足し合わせる．
+計装でロード領域の使用量はおよそ 2 倍になる．`run_suite.sh` はリンクの失敗
+（`is not within region 'sram_low'`，`trace buffer is smaller than 64KB`）で YAML を半分に
+分けて作り直す（フェーズ 4 と同じ）．YAML 1 個でもあふれたブロックは，計装する翻訳単位を
+半分ずつにした 2 つのビルド（`<block>c1`，`<block>c2`．`make COV_SPLIT=1` / `2`）にして，
+同じテストを 2 回流す．
 
-見込まれる問題:
+| `COV_SPLIT` | 計装する翻訳単位（`KERNEL_ALL_COBJS` の前半 / 後半） |
+|---|---|
+| 1 | target_config，target_hw_counter，chip_config，esp32p4_usj，esp32p4_intc，prc_config，counter_manage，counter，alarm |
+| 2 | osctl_manage，osctl，task_manage，event，resource，interrupt_manage，interrupt，task，scheduletable |
 
-- **時間**: 1 テストあたり，OpenOCD のリセットと `_start` までで約 2 秒，カウンタの
-  読み出しで約 1 秒，トレースの残りの読み出しが増える．数百回なら 10〜20 分の増加．
-- **OpenOCD の reset halt がまれに失敗する**（カーネルが core1 を止めた後．1 回観測．
-  `cov_run.py` は 3 回まで繰り返す）．
-- **OpenOCD は core1 のリセットを解除する**（14.2 節）．テストは core1 が「動いていた」
-  状態から始まり，`chip_config.c` の core1 停止処理の分岐が通常の起動と変わる．
-- **強制マージ（`ENABLE_RETURN_MAIN`）**では `main` から何度も `StartOS` する．gcov の
-  カウンタとトレースは続けて数えるので問題ないが，`start.S` は最初の 1 回だけ．
-- **トレースの詰まり**（14.4 節）が起きると，以後のテストが全部トレースなしになる．
-  `cov_run.py` / `trace_ocd.py stream --arm` は開始時に検出して止まるので，
-  `trace_ocd.py chip-reset` でチップをリセットしてやり直す．
-- **スタック**: `-O2` の計装でスタックの使用量は少し増える（未測定）．AKTSP は
-  タスク 2048 バイトにしている．
-- 時間に厳しいテストは計装とトレースの追いかけ読み（OpenOCD のシステムバス
-  アクセス）で振る舞いが変わりうる（sample1 の周期では差が見えなかった）．
+- アセンブリのトレースは両方で取るので，そのテストの命令の実行回数は 2 倍に数えられる
+  （実行したかどうかは変わらない）．
+- 今回これが要ったのは add_hwcounter_3 の 3 件と add_merge の IncrementCounter_N_004 系 3 件．
+  IncrementCounter の `c2` はそれでもあふれたので，`COV_GCOV_FLAGS="--coverage
+  -fprofile-info-section"`（条件カバレッジなし）で作った（後半の翻訳単位の条件は，この 3 件の分を
+  数えていない）．
+
+### 8.3 検証（`cov_check.py`）
+
+1 回の実行ごとに，トレース（アセンブリ）と gcov（C）の別々の計器で同じ出来事を数えて比べる．
+
+| 記号 | 比べるもの |
+|---|---|
+| T | トレースの欠番・復元の誤り・途中切れ・FIFO のあふれが無い，gcov の読み出しの終了コード 0 |
+| I | `call exit_isr2` の回数 = gcov の `kernel_exit_isr2` |
+| P | `call call_protectionhk_main` の呼出し元（CPU 例外，スタックモニタリング）の回数の和 = gcov の `kernel_call_protectionhk_main` |
+| H | `la a0, call_pretaskhook` / `call call_posttaskhook` = gcov の各フックの呼出し |
+| B | `call main`（`start.S` + `return_main`）= シリアルの `AKTSP: boot` 行 = gcov の `kernel_target_initialize` +（強制マージなら 1） |
+
+- 計装していない翻訳単位があるとき（`COV_SPLIT` の片方）は，その検査を飛ばして件数を出す．
+- `--negative`: 実行 i のトレースと実行 i+1 の gcov を比べる（不一致になるはず＝陽性対照）．
+- `StartOS` の回数ではなく `target_initialize` を使うのは，起動後に呼んだ `StartOS`
+  （エラー）も数えるため（syssrv の StartOS のテストで 10 対 1 になった）．
+
+### 8.4 AKTSP 全体の結果（2026-12-06，実機 2 台）
+
+281 回の実行（ブロック）．全部 `cov ok`（欠番 0，復元の誤り 0，FIFO のあふれ 0）．
+テストの合否はフェーズ 4（計装なし）と全件一致（11,246 PASS / 1 FAIL．`compare_results.py`）．
+`cov_check.py` は 281 回とも一致（`--negative` では 195 回が不一致）．
+
+| | AKTSP 全体 | AKTSP + sample1 | sample1 だけ（7 章） |
+|---|---:|---:|---:|
+| C 行 | 1,575/1,631 (96.6%) | 1,656/1,740 (95.2%) | 1,183/1,727 (68.5%) |
+| C 分岐 | 720/777 (92.7%) | 733/791 (92.7%) | 415/789 (52.6%) |
+| C 条件 | 703/784 (89.7%) | 722/798 (90.5%) | 413/780 (52.9%) |
+| C 関数 | 102/106 | 115/127 | 96/127 |
+| アセンブリ 命令 | 796/821 (97.0%) | 796/821 (97.0%) | 652/760 (85.8%) |
+
+- 分母が違うのは，ビルドに入る翻訳単位・コードがテストごとに違うため．AKTSP のビルドは
+  `OMIT_HW_COUNTER = true` なので `target_hw_counter.c` が無く，`esp32p4_intc.c` も
+  リンクされない（どの実行にも `.gcda` が無い）．逆に `prc_support.S` はスタック
+  モニタリング・`return_main` などの分だけ命令が多い．
+- 未実行の分類は `doc/esp32p4_notes.md` 15 章．レポート一式は
+  `/home/honda/TOPPERS/atk2_p4_coverage_aktsp/`（リポジトリ外）．
 
 ## 9. 既知の制約・未確認
 
 - 1 命令だけ範囲内に戻ってすぐ出る `call` はトレースに現れない（推定で数える．4 章）．
-  `jal` / `jalr` 以外（`j` など）では推定しない．`prc_support.S` には該当しない．
+  `jal` / `jalr` 以外（`j` など）では推定しない．推定は「範囲を call で出たときの戻り番地」を
+  覚えておき，戻った番地の直前の call 自身が覚えた戻り番地だったときだけ数える
+  （フェーズ 5 の版は，call で範囲を出た後の割込み・例外の処理で二重に数えることがあった．
+  notes 15 章）．
 - アセンブリの分岐カバレッジ（taken / not-taken）はレポートに出していない（デコーダは
   復元できる）．
 - OpenOCD の `ESP_ONLYCPU=1` の下ではトレースが動かなかった（原因未確認．14.4 節）．
@@ -420,6 +450,7 @@ fi
 | `esp32p4_trace_buf.ld` | トレースの書き込み先 `.trace_buf` の確保 |
 | `sample1_*.txt` | sample1 に送るコマンド列（`cov_run.py --script`） |
 | `sample1_check.py` | sample1 の結果の検証（6 章） |
+| `cov_check.py` | 実行ごとのトレースと gcov の突き合わせ（8.3 節） |
 | `../../../../utils/esp32p4/trace_ocd.py` | トレースの OpenOCD からの操作（設定・開始・追いかけ読み・停止・チップのリセット） |
 | `../../../../utils/esp32p4/cov_run.py` | 1 回の実行（シリアル + トレース + gcov） |
 | `../../../../utils/coverage/cov_report.py` | レポートと足し合わせ |
