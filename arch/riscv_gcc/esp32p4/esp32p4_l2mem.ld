@@ -65,7 +65,16 @@ SECTIONS
 	.text :
 	{
 		_stext = .;
+		/*
+		 *  アセンブリで書いた部分（スタートアップと，プロセッサ依存部の
+		 *  .text.prc_asm.*）を先頭にまとめる．トレースエンコーダで
+		 *  アセンブリのカバレッジを取るとき，この範囲
+		 *  [__asm_text_start, __asm_text_end) をアドレスのフィルタにする．
+		 */
+		__asm_text_start = .;
 		KEEP(*(.text.start))
+		*(.text.prc_asm .text.prc_asm.*)
+		__asm_text_end = .;
 		*(.text .text.*)
 		_etext = .;
 	} > sram_low :text_ph

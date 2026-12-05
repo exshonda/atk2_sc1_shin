@@ -108,7 +108,8 @@ RISC-V RV32（CLIC つき，M モードだけ）に共通の処理を置く．**
 | `__global_pointer$`，`_kernel_stack_top`，`__bss_start`，`__bss_end` | リンカシンボル | `start.S` が使う（`_kernel_stack_top` は `main`〜`StartOS` が使うスタック） |
 | `hardware_init_hook()` | 関数（弱参照） | `.bss` のゼロ埋めより前に呼ばれる．**弱参照なので，ライブラリに入れるとリンクされない**．オブジェクトのままリンクすること |
 | `software_init_hook()` | 関数（弱参照） | `.bss` のゼロ埋めの後，`main` の前に呼ばれる |
-| `.text.kernel_trap_entry` | 節 | トラップの入口．64 バイト境界（`mtvec` の CLIC モード） |
+| `.text.prc_asm.trap_entry` | 節 | トラップの入口．64 バイト境界（`mtvec` の CLIC モード） |
+| `.text.prc_asm.*`（`.text.prc_asm.trap_entry`，`.text.prc_asm.dispatch`） | 節 | `prc_support.S` の全コード．チップ依存部のリンカスクリプトが `.text.start` の直後にまとめて置き，`__asm_text_start` / `__asm_text_end` で囲む（任意．トレースによるアセンブリのカバレッジで範囲のフィルタに使う．`arch/riscv_gcc/esp32p4/coverage/README.md`） |
 
 ターゲット依存部は `target_initialize()` の中で，チップの初期化（割込みの線をすべて禁止に
 する等）の後に `prc_initialize()`（`mtvec` / `mtvt` の設定）を呼ぶこと．
