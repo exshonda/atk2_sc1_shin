@@ -70,6 +70,10 @@
 #    COV_RANDOM_SEED   -frandom-seed に渡す文字列（空にすると付けない）
 #    COV_DUMP_AT_EXIT  true で target_exit() から gcov_dump() を呼ぶ
 #    GCOV_OBJS         計装するオブジェクト（Makefile.gcov の既定はカーネル側）
+#    COV_SPLIT         1 か 2．計装するオブジェクトを並びの前半（1）か後半（2）に
+#                      絞る．計装するとロード領域に入らないプログラムを，2 回の
+#                      ビルドと実行に分けて測るため（結果は cov_report.py で足す．
+#                      アセンブリのトレースはどちらでも取る）
 #
 #  手順とレポートの読み方は同じディレクトリの README.md．
 #
@@ -89,6 +93,18 @@ ifeq ($(COV_DUMP_AT_EXIT),true)
   CDEFS := $(CDEFS) -DTOPPERS_COV_DUMP_AT_EXIT
 endif
 
+ifneq ($(COV_SPLIT),)
+  COV_ALL_OBJS := $(filter-out $(OBJDIR)/cfg1_out.o,$(KERNEL_ALL_COBJS))
+  COV_NOBJS := $(words $(COV_ALL_OBJS))
+  COV_HALF := $(shell expr \( $(COV_NOBJS) + 1 \) / 2)
+  ifeq ($(COV_SPLIT),1)
+    GCOV_OBJS := $(wordlist 1,$(COV_HALF),$(COV_ALL_OBJS))
+  else ifeq ($(COV_SPLIT),2)
+    GCOV_OBJS := $(wordlist $(shell expr $(COV_HALF) + 1),$(COV_NOBJS),$(COV_ALL_OBJS))
+  else
+    $(error COV_SPLIT must be 1 or 2)
+  endif
+endif
 include $(SRCDIR)/arch/riscv_gcc/gcov/Makefile.gcov
 
 #
