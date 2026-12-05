@@ -3,9 +3,11 @@
 TOPPERS/ATK2 SC1 を ESP32-P4（HP コア，RISC-V）に移植するためのターゲット．
 ESP-IDF には依存しない（ブートローダのバイナリとレジスタ定義だけを使う）．
 
-**状態: フェーズ 2（割込みとタイマ）完了．カーネルはまだ載っていない．**
-CLIC・割込みマトリクス・SYSTIMER の周期割込み・しきい値によるマスク・ネストを実機で確認した．
-設計の前提と確認記録は [`doc/esp32p4_notes.md`](../../doc/esp32p4_notes.md)．
+**状態: フェーズ 3 完了．ATK2 SC1 の sample1 が実機で動く．**
+コマンドへの応答，75 秒の連続動作，周期の正しさ（PC の時計との差 0.1% 以内）を実機で確かめた．
+設計の前提と確認記録は [`doc/esp32p4_notes.md`](../../doc/esp32p4_notes.md)（10 章が sample1 の結果）．
+チップ依存部は [`arch/riscv_gcc/esp32p4/README.md`](../../arch/riscv_gcc/esp32p4/README.md)，
+プロセッサ依存部は [`arch/riscv_gcc/common/README.md`](../../arch/riscv_gcc/common/README.md)．
 
 ## ボード
 
@@ -36,10 +38,80 @@ ESP-IDF の 2nd stage bootloader と partition table を，バイナリで置い
 target/m5stamp_esp32p4_gcc/boot/build_bootloader.sh <ESP-IDF v5.5.4 の clone>
 ```
 
+## カーネル（sample1）のビルドと実行
+
+```sh
+cd obj/obj_m5stamp_esp32p4
+make                           # atk2-sc1 (ELF), atk2-sc1.bin, atk2-sc1_flash.bin を作る
+make flash PORT=/dev/ttyACM0   # フラッシュの 0x2000 番地から書き込む
+make emu                       # esp-emulator で動かす (EMU_TIMEOUT=30s)
+```
+
+- cfg は Python 版（`cfg/cfg_py`）．3 パスの流れは他のターゲットと同じ．
+- cfg_py は `.tf` の `$ERROR$` で終了コード 0 を返すので，この Makefile は cfg の標準エラーに
+  `error:` が出たら失敗にする（`CFG_CHECK_ERR`）．
+- 端末は USB-Serial/JTAG（`/dev/ttyACM0`）．通信速度の設定は効かない（USB）．
+  書き込み直後のリセットでは USB が約 1 秒切れるので，アプリは再接続を待ってから出力する．
+
+出力（実機）:
+
+```
+core1: held in reset at boot (kept stopped)
+
+TOPPERS/ATK2-SC1 Release 1.4.2 for M5Stamp P4(ESP32-P4 RISC-V) (...)
+
+Input Command:
+```
+
+### ターゲット依存部のファイル
+
+| ファイル | 内容 |
+|---|---|
+| `Makefile.target` | ターゲット名，チップ・プロセッサの選択 |
+| `m5stamp_esp32p4.h` | `TARGET_NAME`，CPU クロック（90MHz），USB の再接続待ちの設定 |
+| `target_config.c` / `.h` | 初期化（USB の再接続待ち，チップ，プロセッサの順），`target_exit`，ログの文字出力，USB-Serial/JTAG の受信割込み（`RxHwSerialInt`） |
+| `target_hw_counter.c` / `.h` / `.arxml` | `MAIN_HW_COUNTER`（SYSTIMER） |
+| `target_serial.h` / `.arxml` | 受信割込みの ISR（割込み番号 22，優先度 2） |
+| `target_kernel.h` | スタックの最小値・既定値 |
+| `target_test.h` | `RAISE_CPU_EXCEPTION`（`unimp`），`COUNTER_MIN_CYCLE`（1 秒） |
+| `target.tf` / `target_check.tf` / `target_offset.tf` / `target_cfg1_out.h` | cfg |
+
+### 割込み番号と優先度
+
+| ISR | 割込み番号（割込み源） | 優先度（= CLIC のレベル） | CLIC の線（cfg が割り当て） |
+|---|---|---|---|
+| `C2ISR_for_MAIN_HW_COUNTER` | 53（SYSTIMER アラーム 0） | 1 | 17 |
+| `RxHwSerialInt` | 22（USB-Serial/JTAG） | 2 | 16 |
+
+割込み番号は割込みマトリクスの割込み源の番号で，CLIC の線は cfg が静的に割り当てる
+（`arch/riscv_gcc/esp32p4/README.md`）．OS 割込み禁止はレベル 2 以下を止める．
+C1ISR を足すときはレベル 3〜7 にする．
+
+### ハードウェアカウンタ（MAIN_HW_COUNTER）
+
+- SYSTIMER（XTAL 40MHz / 2.5 = 16MHz，CPU クロックに依存しない）のユニット 0 の
+  フリーランカウンタを 16 で割り，**1 ティック = 1us**（NUCLEO-H563ZI と同じ刻み）．
+  カウンタ値は起動からのティック数の下位 32bit（`OsCounterMaxAllowedValue` = 0x7fffffff）．
+- 満了はアラーム 0 のワンショット．過ぎた時刻を設定するとすぐ割込みが立つ（実測）ので，
+  強制割込み（`trigger`）もこれで行う．周期モードは使わない（`doc/esp32p4_notes.md` 3 章の罠）．
+- sample1 の `v`（500 ティック）は 500us 後，`N`（周期 `COUNTER_MIN_CYCLE`）は 1 秒周期．
+  sample1 の冒頭のコメントにある「500ms」は 1 ティック 1ms のターゲットでの値．
+
+### スタック
+
+- 割込み・例外は割り込まれたタスクのスタックに 160 バイト，割込みの出口でのディスパッチで
+  さらに 112 バイト積んでから，非タスクコンテキスト用スタック（cfg が確保．sample1 では
+  3584 バイト）へ切り替える．`TARGET_MIN_STKSZ` は 512．
+- `main` から `StartOS` と StartupHook までは，リンカスクリプトの `_kernel_stack`
+  （8KB）を使う．タスクが動き始めた後は使わない．
+
 ## 立ち上げ用プログラム（`bringup/`，カーネルなし）
 
 CLIC・割込みマトリクス・SYSTIMER の挙動を確かめる試験プログラム
 （スタートアップ・RWDT の停止・USB-Serial/JTAG への出力はフェーズ 1 で確認済み）．
+`make BRINGUP_MAIN=phase3_probe` で，フェーズ 3 の事前確認（core1，CPU クロック，
+SYSTIMER の過去の時刻，`wfi`，`mret` での mil の戻り）の試験プログラムになる
+（結果は `doc/esp32p4_notes.md` 8, 9 章）．
 
 ```sh
 cd obj/obj_m5stamp_esp32p4_bringup

@@ -1,44 +1,120 @@
 # RISC-V プロセッサ依存部（`arch/riscv_gcc/common/`）
 
-RISC-V RV32（CLIC つき）に共通の処理を置く．**チップ固有の処理は書かない．**
-ESP32-P4 への移植（[`doc/esp32p4_notes.md`](../../doc/esp32p4_notes.md)）の途中で，
-現在はカーネルを載せる前の部品だけがある．
+RISC-V RV32（CLIC つき，M モードだけ）に共通の処理を置く．**チップ固有の処理は書かない．**
+しきい値の書き込みなどチップで違う操作は，チップ依存部が下の「境界」の名前で用意する．
+最初の利用者は ESP32-P4（[`../esp32p4/README.md`](../esp32p4/README.md)．確認記録は
+[`doc/esp32p4_notes.md`](../../../doc/esp32p4_notes.md)）．
 
 | ファイル | 内容 |
 |---|---|
 | `start.S` | スタートアップ（gp / sp，FPU 有効化，`.bss` のゼロ埋め，`main` の呼び出し） |
-| `riscv_clic.h` | CLIC 仕様に共通の定義（`mtvt`，`mtvec` の CLIC モード，`mcause` の欄） |
-| `clic_trap.S` | CLIC モード・非ベクタのトラップの入口と出口．割込みのネスト |
+| `riscv_clic.h` | CLIC 仕様に共通の定義（`mtvt`，`mtvec` の CLIC モード，`mcause` / `mstatus` の欄，レベルからしきい値への変換） |
+| `prc_config.h` / `prc_config.c` | カーネルとのインタフェース（OS 割込み禁止，割込み優先度マスク，割込みの許可・禁止・属性，`activate_context`） |
+| `prc_support.S` | トラップの入口と出口，ディスパッチャ，アイドル，`start_r`，フック呼び出しのスタック切り替え |
+| `prc.tf` / `prc_check.tf` / `prc_offset.tf` / `prc_def.csv` / `prc_cfg1_out.h` | cfg のテンプレートとスタブ |
+| `prc_kernel.h` / `prc_sil.h` / `prc_insn.h` / `Platform_Types.h` / `prc_rename.*` | 型・SIL・特殊命令・名前の付け替え |
+| `Makefile.prc` | ビルドのプロセッサ依存部（ISA と ABI はチップ依存部が決める） |
+| `clic_trap.S` | カーネルを使わない立ち上げ用プログラムのためのトラップ（カーネルは使わない） |
+
+## 割込みの扱い
+
+- **割込み優先度とレベル**: ATK2 の割込み優先度 p（`OsIsrInterruptPriority`，1〜`TNUM_INTPRI`，
+  大きいほど高い）をそのまま CLIC の割込みレベル p にする．同じレベルどうしはネストしない．
+  受け付けた割込みより高いレベルだけがネストする（CLIC の mil）．
+- **割込み優先度マスク**: 内部表現は「止めるレベルの上限」（0 なら何も止めない）．
+  CLIC のしきい値に `CLIC_LEVEL_TO_THRESH(nlbits, l)` = `(l << (8 - nlbits)) | 下位を 1` を書く．
+  下位を 1 で埋めないと同じレベルの割込みが止まらない（`doc/esp32p4_notes.md` 1 章）．
+- **OS 割込み禁止**（SuspendOSInterrupts，カーネル内の排他）: C2ISR の最高レベル以下を止める
+  しきい値 `isr2_lock_thresh`（cfg が生成）を書く．C1ISR（C2ISR より高いレベル）は止まらない．
+  解除は一番外側で，（モデル上の）割込み優先度マスク `current_iintpri` のしきい値に戻す．
+  リソースの上限優先度（`x_set_ipm`）は `current_iintpri` を変え，解除時に反映する．
+- **全割込み禁止**: `mstatus.MIE` = 0．
+- **C2ISR**: 入口で `callevel_stat`，`p_runisr`，`current_iintpri` を保存して設定し，
+  `MIE` = 1 にして ISR を呼ぶ．出口で `exit_isr2` を呼び，タスクへ戻るときに
+  `p_runtsk != p_schedtsk` ならディスパッチする．
+- **C1ISR と未登録の割込み**: カーネルの状態に触れずに呼ぶ（スタックの切り替えと例外の
+  ネスト回数は数える）．出口でディスパッチしない．
+- **CPU 例外**: OS 割込み禁止（ネストを数える）にして `call_protectionhk_main(E_OS_PROTECTION_EXCEPTION)`．
+  戻ったら例外を起こした命令の次（16bit / 32bit を見分ける）から再開する．
+  命令の取り出しでの例外（例外コード 0, 1, 12）は OS を終了する．
+
+## スタック
+
+- タスクに割り込んだ割込み・例外は，割り込まれたタスクのスタックにトラップフレーム
+  （呼出し側保存の整数 16 本，`mepc`，`mcause`，浮動小数点 20 本，`fcsr`．160 バイト）を
+  積んでから，非タスクコンテキスト用スタック（`ostkpt`）に切り替える．
+  割込みの出口でディスパッチするときは，さらに呼出し先保存の整数 13 本と浮動小数点 12 本
+  （112 バイト）をタスクのスタックに積む．タスクのスタックはこの 272 バイトを見込むこと
+  （`TARGET_MIN_STKSZ` の目安）．
+- ネストした割込み，フック（`stack_change_and_call_func_*`），アイドル処理は非タスク
+  コンテキスト用スタックを使う．アイドル中は例外のネスト回数を 1 にする（V850 依存部と同じ）．
+- RISC-V の呼出規約に合わせ，スタックポインタの初期値は 16 バイト境界に切り下げる
+  （`activate_context`，`ostkpt` を使う箇所）．
+
+## ディスパッチ
+
+- タスクから: `dispatch` が呼出し先保存のレジスタを積み，再開番地を `dispatch_r` にする．
+- 割込みの出口から: OS 割込み禁止にして呼出し先保存のレジスタを積み，再開番地を
+  `ret_int_r` にしてから，**`mcause.mpil` = 0，`mpie` = 1，`mpp` = M にして `mret` で
+  ディスパッチャへ抜ける**．こうしないと mil が割込みのレベルのまま残り，それ以下の
+  割込みが止まる（`doc/esp32p4_notes.md` 8 章 E3）．`ret_int_r` は残りのレジスタと，
+  割り込まれたときの `mepc` / `mcause` を戻して `mret` する．
+- アイドル: `MIE` = 0 で OS 割込み禁止を解除して `wfi`，`MIE` = 1 で割込みを受け付ける
+  （`wfi` は `MIE` = 0 でも起きる．同 E2）．
+- ディスパッチャは PostTaskHook / PreTaskHook を呼び，`DisableAllInterrupts` のまま
+  終わったタスクの全割込み禁止を解除する．
 
 ## チップ依存部との境界
 
-プロセッサ依存部がチップ依存部・ターゲット依存部に求めるもの．
+プロセッサ依存部がチップ依存部（`chip_config.h`，`chip_asm.inc`，`chip.tf`，リンカスクリプト）に
+求めるもの．標準の CLIC（しきい値が `mintthresh` CSR，割込みマトリクスが無い）のチップでも，
+この表を満たせばプロセッサ依存部はそのまま使える．
 
-| 名前 | 種別 | 用意する側 | 内容 |
-|---|---|---|---|
-| `__global_pointer$`，`_kernel_stack_top`，`__bss_start`，`__bss_end` | リンカシンボル | チップ（リンカスクリプト） | `start.S` が使う |
-| `hardware_init_hook()` | 関数（弱シンボル，無くてもよい） | チップ | `.bss` のゼロ埋めより前に呼ばれる．ウォッチドッグの停止など．`.bss` の変数は使えない |
-| `software_init_hook()` | 関数（弱シンボル，無くてもよい） | チップ／ターゲット | `.bss` のゼロ埋めの後，`main` の前に呼ばれる |
-| `clic_handle_interrupt(intno)` | 関数 | チップ／カーネル | 割込みの振り分け．`intno` は CLIC の線番号（`mcause` の下位 12bit）．`mstatus.MIE = 1` で呼ばれ，受け付けた割込みより高いレベルの割込みがネストする |
-| `riscv_handle_exception(mcause, mepc, mtval)` | 関数 | チップ／カーネル | 例外の処理．戻ると `mepc` から再開する |
+### C のマクロと関数（`chip_config.h`．最後に `prc_config.h` を取り込む）
 
-プロセッサ依存部が提供するもの．
+| 名前 | 内容 | ESP32-P4 |
+|---|---|---|
+| `TMIN_INTNO` / `TMAX_INTNO` / `TNUM_INT` | 割込み番号（`OsIsrInterruptNumber`）の範囲 | 割込み源 0〜135 |
+| `TBITW_CLIC_LEVEL` | CLIC のレベルのビット数（nlbits） | 3 |
+| `TMIN_CLIC_LINE` / `TMAX_CLIC_LINE` / `TNUM_CLIC_LINE` | カーネルが使う CLIC の線の範囲（`mcause` の割込み番号） | 16 / 47 / 32 |
+| `chip_clic_set_thresh(thresh)` | しきい値（8bit）を書く．**戻ったときには効いていること** | `CLIC_INT_THRESH_REG[31:24]` に書いて読み戻す |
+| `chip_clic_line_config(line, level)` | 線を M モード・レベル検出・レベル `level`・禁止にする | `CLIC_INT_CTRL_REG(line)` |
+| `chip_clic_line_enable(line)` / `chip_clic_line_disable(line)` | 線の割込みの許可・禁止 | 同上の IE |
+
+### アセンブリ言語のマクロ（`chip_asm.inc`）
 
 | 名前 | 内容 |
 |---|---|
-| `_start` | エントリ．ローダが `.text` / `.rodata` / `.data` を実行アドレスへロード済みである前提（`.data` のコピーはしない） |
-| `clic_trap_init()` | `mtvec`（CLIC モード）と `mtvt` にトラップの入口を設定する |
+| `chip_set_thresh rv, rt` | しきい値（`rv` の 8bit 値）を書き，効くまで待つ．`rv` と `rt` は壊してよい |
 
-**まだプロセッサ依存部に入っていないもの**（カーネルを載せる段階で決める）:
-割込みのしきい値（`mintthresh`）の操作．標準の CLIC では CSR だが，ESP32-P4 v1.x では
-メモリマップドのレジスタなので，チップ依存部の関数（`esp32p4_clic_set_threshold_raw()`）に
-置いている．OS 割込みのロックをプロセッサ依存部に書くときは，しきい値の読み書きを
-チップ依存部のインタフェースとして切り出す．
+### cfg のテンプレート（`chip.tf`．`target.tf` から `prc.tf` より前に取り込む）
 
-## トラップの入口で保存するもの
+| 名前 | 内容 |
+|---|---|
+| `INTNO_VALID` / `INTNO_CONTROLLABLE` / `INTNO_CREISR2_VALID` | 有効な割込み番号の並び |
+| `TNUM_INTPRI` | 割込み優先度の段数（= 2^nlbits - 1） |
+| `TMIN_CLIC_LINE` / `TMAX_CLIC_LINE` | C の同名マクロと同じ値 |
+| `INT.CLICLINE[intno]` / `CLIC.INTNO[line]` | ISR の割込み番号と CLIC の線の対応（双方向）．割込み番号 = 線のチップなら恒等にする |
+| 関数 `CHIP_GEN_OS_LCFG`（任意） | `prc.tf` が `Os_Lcfg.c` の末尾で呼ぶ．チップ固有の表を出す |
 
-呼び出し側保存のレジスタ（整数 16 本，浮動小数点 20 本と `fcsr`）と `mepc`，`mcause`．
-`mcause` を保存して出口で書き戻すのは，CLIC では `mcause` に割込み受付前のレベル（`mpil`）と
-`mpie` が入っていて，`mret` がそこから割込みレベルと `MIE` を戻すため．
-ネストした割込みが `mcause` を上書きするので，保存が要る．
-スタックは割り込まれた側のものをそのまま使う（スタックの切り替えはカーネルを載せるときに入れる）．
+`prc.tf` はこれから次を生成する: `kernel_isr2_lock_thresh`，割込み番号から線への表
+`kernel_clic_line_tbl[TNUM_INT]`（0 は割当て無し），線ごとの `kernel_isr_tbl[]` と
+`kernel_isr_p_isrcb_tbl[]`（C1ISR と未登録は NULL）．
+
+### リンカシンボルとフック
+
+| 名前 | 種別 | 内容 |
+|---|---|---|
+| `__global_pointer$`，`_kernel_stack_top`，`__bss_start`，`__bss_end` | リンカシンボル | `start.S` が使う（`_kernel_stack_top` は `main`〜`StartOS` が使うスタック） |
+| `hardware_init_hook()` | 関数（弱参照） | `.bss` のゼロ埋めより前に呼ばれる．**弱参照なので，ライブラリに入れるとリンクされない**．オブジェクトのままリンクすること |
+| `software_init_hook()` | 関数（弱参照） | `.bss` のゼロ埋めの後，`main` の前に呼ばれる |
+| `.text.kernel_trap_entry` | 節 | トラップの入口．64 バイト境界（`mtvec` の CLIC モード） |
+
+ターゲット依存部は `target_initialize()` の中で，チップの初期化（割込みの線をすべて禁止に
+する等）の後に `prc_initialize()`（`mtvec` / `mtvt` の設定）を呼ぶこと．
+
+## 立ち上げ用プログラムのためのトラップ（`clic_trap.S`）
+
+カーネルを使わない試験プログラム（`obj/obj_m5stamp_esp32p4_bringup/`）のためのもの．
+`clic_trap_init()` で入口を設定し，割込みは `clic_handle_interrupt(intno)`，例外は
+`riscv_handle_exception(mcause, mepc, mtval)` を呼ぶ．スタックは切り替えない．
