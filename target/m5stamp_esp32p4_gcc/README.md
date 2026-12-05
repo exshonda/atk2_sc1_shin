@@ -3,8 +3,8 @@
 TOPPERS/ATK2 SC1 を ESP32-P4（HP コア，RISC-V）に移植するためのターゲット．
 ESP-IDF には依存しない（ブートローダのバイナリとレジスタ定義だけを使う）．
 
-**状態: フェーズ 1（最小起動）完了．カーネルはまだ載っていない．**
-実機とエミュレータの両方で，`hello` を出して WDT にリセットされずに動き続ける．
+**状態: フェーズ 2（割込みとタイマ）完了．カーネルはまだ載っていない．**
+CLIC・割込みマトリクス・SYSTIMER の周期割込み・しきい値によるマスク・ネストを実機で確認した．
 設計の前提と確認記録は [`doc/esp32p4_notes.md`](../../doc/esp32p4_notes.md)．
 
 ## ボード
@@ -38,7 +38,8 @@ target/m5stamp_esp32p4_gcc/boot/build_bootloader.sh <ESP-IDF v5.5.4 の clone>
 
 ## 立ち上げ用プログラム（`bringup/`，カーネルなし）
 
-スタートアップ・RWDT の停止・USB-Serial/JTAG への出力を確かめるためのもの．
+CLIC・割込みマトリクス・SYSTIMER の挙動を確かめる試験プログラム
+（スタートアップ・RWDT の停止・USB-Serial/JTAG への出力はフェーズ 1 で確認済み）．
 
 ```sh
 cd obj/obj_m5stamp_esp32p4_bringup
@@ -47,15 +48,17 @@ make flash PORT=/dev/ttyACM0   # フラッシュの 0x2000 番地から書き込
 make emu                       # esp-emulator で動かす (EMU_TIMEOUT=30s)
 ```
 
-出力（USB-Serial/JTAG）:
+出力（USB-Serial/JTAG，実機）:
 
 ```
-hello
-usb host: seen          (エミュレータでは "not seen (timeout)")
-bss: zero
-data: initialized
-alive 1                 (以後，約 1.5 秒ごとに増える．実機)
+phase2 start
+T1 map=17 -> line=17 ...           割込みマトリクスのマップ値 = CLIC の線番号
+T2 level=2 thresh=0x40 ... count=21   しきい値ごとの割込み回数（0x5f 以上で 0）
+T3 low(...) count=21 ... | high(...) count=204 ... high_in_low=71 ... low_in_high=0
+T4 ticks=1000 systimer_ms=999      以後 1 秒ごと（1ms 周期の割込み 1000 回ごと）
 ```
+
+各試験の意味と結果の読み方は `doc/esp32p4_notes.md` の 1〜3 章．
 
 - コンパイラ: riscv32-esp-elf GCC（既定は `~/.espressif` の esp-14.2.0_20260121．
   `TOOLCHAIN_BIN` で変えられる）

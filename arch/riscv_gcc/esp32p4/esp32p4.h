@@ -56,6 +56,29 @@
  */
 #define ESP32P4_LP_WDT_WKEY_VALUE		0x50D83AA1U
 
+/*
+ *  CLIC（rev v1.x）
+ *
+ *  レベルは 3bit（0〜7）．clicintctl としきい値は 8bit で，レベルを
+ *  上位 3bit に置き，下位 5bit を 1 で埋める．
+ *  外部割込みの線は 16〜47．
+ */
+#define ESP32P4_CLIC_NLBITS				3U
+#define ESP32P4_CLIC_LEVEL_TO_BYTE(l)	((((l) & 0x7U) << 5) | 0x1fU)
+#define ESP32P4_CLIC_BYTE_TO_LEVEL(b)	(((b) >> 5) & 0x7U)
+#define ESP32P4_CLIC_EXT_LINE_MIN		16U
+#define ESP32P4_CLIC_EXT_LINE_MAX		47U
+
+/*
+ *  mintstatus の CSR 番号（rev v1.x は標準の 0xFB1 ではない）．mil は [31:24]
+ */
+#define ESP32P4_CSR_MINTSTATUS			0x346
+
+/*
+ *  SYSTIMER のカウンタの周波数（XTAL 40MHz の 2.5 分周）
+ */
+#define ESP32P4_SYSTIMER_HZ				16000000U
+
 #ifndef TOPPERS_MACRO_ONLY
 
 #include <stdint.h>
@@ -64,6 +87,17 @@ extern void	esp32p4_rwdt_disable(void);
 extern void	esp32p4_usj_putc(char c);
 extern void	esp32p4_usj_puts(const char *s);
 extern int	esp32p4_usj_wait_host(uint32_t frames, uint32_t spin_limit);
+
+extern void		esp32p4_clic_init(void);
+extern void		esp32p4_clic_config_line(uint32_t line, uint32_t level, int enable);
+extern void		esp32p4_clic_set_threshold_raw(uint32_t thresh);
+extern uint32_t	esp32p4_clic_get_threshold_raw(void);
+extern void		esp32p4_intmtx_route(uint32_t source, uint32_t line);
+extern uint64_t	esp32p4_systimer_get_count(void);
+extern void		esp32p4_systimer_start_periodic(uint32_t alarm, uint32_t period);
+extern void		esp32p4_systimer_set_oneshot(uint32_t alarm, uint64_t target);
+extern void		esp32p4_systimer_stop(uint32_t alarm);
+extern void		esp32p4_systimer_clear_int(uint32_t alarm);
 
 #endif /* TOPPERS_MACRO_ONLY */
 #endif /* TOPPERS_ESP32P4_H */

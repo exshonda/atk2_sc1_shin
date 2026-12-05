@@ -30,7 +30,7 @@ BOOTDIR = $(TARGETDIR)/boot
 ARCHFLAGS = -march=rv32imafc_zicsr_zifencei -mabi=ilp32f -mcmodel=medany
 CFLAGS = $(ARCHFLAGS) -Os -g -Wall -Wextra -ffunction-sections -fdata-sections \
          -fno-common -fno-asynchronous-unwind-tables -ffreestanding \
-         -I$(CHIPDIR) -I$(CHIPDIR)/vendor/esp-idf/include $(BRINGUP_CDEFS)
+         -I$(PRCDIR) -I$(CHIPDIR) -I$(CHIPDIR)/vendor/esp-idf/include $(BRINGUP_CDEFS)
 LDFLAGS = $(ARCHFLAGS) -nostdlib -nostartfiles -T $(LDSCRIPT) \
           -Wl,--gc-sections -Wl,--orphan-handling=warn -Wl,-Map,$(OBJNAME).map
 
@@ -39,8 +39,9 @@ IMAGE_OPTS = --chip esp32p4 elf2image --flash-mode dio --flash-freq 80m \
              --flash-size 16MB --min-rev-full 100 --max-rev-full 199
 
 OBJDIR = objs
-OBJS = $(OBJDIR)/start.o $(OBJDIR)/esp32p4_app_desc.o $(OBJDIR)/esp32p4_init.o \
-       $(OBJDIR)/esp32p4_usj.o $(OBJDIR)/bringup_main.o
+OBJS = $(OBJDIR)/start.o $(OBJDIR)/clic_trap.o $(OBJDIR)/esp32p4_app_desc.o \
+       $(OBJDIR)/esp32p4_init.o $(OBJDIR)/esp32p4_usj.o $(OBJDIR)/esp32p4_intc.o \
+       $(OBJDIR)/bringup_main.o
 
 vpath %.S $(PRCDIR)
 vpath %.c $(CHIPDIR) $(TARGETDIR)/bringup
@@ -57,7 +58,7 @@ $(OBJDIR)/%.o: %.c | $(OBJDIR)
 	$(CC) -c $(CFLAGS) -MD -MP -MF $(@:.o=.d) -o $@ $<
 
 $(OBJNAME): $(OBJS) $(LDSCRIPT)
-	$(CC) $(LDFLAGS) -o $@ $(OBJS)
+	$(CC) $(LDFLAGS) -o $@ $(OBJS) -lgcc
 	$(SIZE) $@
 	$(OBJDUMP) -h $@ > $(OBJNAME).sections
 
