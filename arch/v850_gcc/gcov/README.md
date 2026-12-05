@@ -340,9 +340,14 @@ gcov 部分 (`Makefile.gcov` と 3 つのスクリプト) はボードに依存�
 | `Makefile.gcov` | 計装・リンカスクリプト差し替え・`-lgcov`・`csplus-elf` ターゲット |
 | `rh850_f1k_1m_gcov.ld` | HSB RH850F1K 用の gcov 版リンカスクリプト |
 | `rh850_f1km_s1_1m_gcov.ld` | RH850/F1KM-S1 用の gcov 版リンカスクリプト |
-| `gcov_from_mem.py` | ELF + カウンタ領域のダンプから .gcda を生成 (MCP から直接読める) |
+| `gcov_from_mem.py` | ELF + カウンタ領域のダンプから .gcda を生成 (MCP から直接読める)．本体は `utils/gcov/gcov_from_mem.py` で，ここにあるのは本体を呼ぶだけの入口 |
 | `gcov_dump.c` | ターゲット側: .gcda を 16 進で UART に流す (任意) |
-| `gcov_extract.py` | UART ログから .gcda を復元 (長さと総和を照合) |
+| `gcov_extract.py` | UART ログから .gcda を復元 (長さと総和を照合)．同じく本体は `utils/gcov/` |
+
+PC 側の 2 つのスクリプトは ESP32-P4 と共用するため `utils/gcov/` に移した
+(2026-12-06)．`gcov_from_mem.py` は ELF の `gcov_info` の version 語から
+GCC の版を判定してカウンタ種別の数を決める (GCC 16 は 10．知らない版では
+止まる)．ESP32-P4 での使い方は [`arch/riscv_gcc/gcov/README.md`](../../riscv_gcc/gcov/README.md)．
 
 最終更新: 2026-11-30 (HSB RH850F1K は実機確認済み，RH850/F1KM-S1 は実機で
 起動とカウンタ読出しまで．ツールチェーンのビルドスクリプトは試走済み)
