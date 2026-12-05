@@ -421,6 +421,20 @@ int_entry_3:
 	 */
 	csrsi	mstatus, MSTATUS_MIE
 	jalr	a3
+#ifdef CFG_USE_STACKMONITORING
+	/*
+	 *  ISR から戻ったときの非タスクコンテキスト用スタックのオーバフロー
+	 *  チェック．スタックポインタは戻っているので，マジックナンバーだけ
+	 *  見る（V850 依存部の end_int_handler と同じ）．これが無いと，ISR の
+	 *  中でマジックナンバーを壊して戻るオーバフローを検出できなかった
+	 *  （AKTSP の stack_monitoring_NM_4 で検出．doc/esp32p4_notes.md 11 章）
+	 */
+	la		t5, ostk
+	lw		t5, 0(t5)
+	lw		t6, 0(t5)
+	li		t2, STACK_MAGIC_NUMBER
+	bne		t6, t2, stack_monitoring_error_isr
+#endif /* CFG_USE_STACKMONITORING */
 	call	exit_isr2					/* C2ISR の不正終了のチェック */
 	csrci	mstatus, MSTATUS_MIE
 
