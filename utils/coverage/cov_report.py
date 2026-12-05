@@ -80,7 +80,8 @@
   asm/<file>.txt     アセンブリの注釈つきソース (行ごとの実行回数) と命令ごとの一覧
   uncovered.txt      未実行の行・分岐・条件・命令の一覧
   gcov/<組>/*.gcov   riscv32-esp-elf-gcov 自身の出力 (組ごと)
-  summary.json       数値 (検証用)
+  summary.json       数値 (検証用．uncovered_branches / uncovered_conditions は
+                     通らなかった分岐・満たされなかった条件の結果を 1 つずつ並べたもの)
 """
 import argparse
 import gzip
@@ -599,6 +600,25 @@ def main():
     summary = '\n'.join(lines) + '\n'
     open(os.path.join(out, 'summary.txt'), 'w').write(summary)
 
+    # 通らなかった分岐・満たされなかった条件の結果を 1 つずつ (未実行の行のものも含む．
+    # summary.json に入れる．個数は summary の分岐・条件の (全体 - 通った数) と一致する)
+    unc_br = []
+    for (fn, ln), v in sorted(cd.branches.items()):
+        for form, (n, cs) in enumerate(sorted(v.items())):
+            for i, c in enumerate(cs):
+                if c == 0:
+                    unc_br.append({'file': fn, 'line': ln, 'form': form, 'of': n, 'branch': i,
+                                   'line_count': cd.lines.get((fn, ln), 0)})
+    unc_cd = []
+    for (fn, ln), v in sorted(cd.conds.items()):
+        for (i, total), (nt, nf) in sorted(v.items()):
+            for t in sorted(nt):
+                unc_cd.append({'file': fn, 'line': ln, 'expr': i, 'outcomes': total, 'term': t,
+                               'value': 'true', 'line_count': cd.lines.get((fn, ln), 0)})
+            for t in sorted(nf):
+                unc_cd.append({'file': fn, 'line': ln, 'expr': i, 'outcomes': total, 'term': t,
+                               'value': 'false', 'line_count': cd.lines.get((fn, ln), 0)})
+
     # 未実行の一覧
     un = ['# 未実行の行 (C)']
     for (fn, ln), c in sorted(cd.lines.items()):
@@ -627,6 +647,13 @@ def main():
         for (i, total), (nt, nf) in sorted(v.items()):
             if nt or nf:
                 un.append(f'{fn}:{ln}: condition not covered true {sorted(nt)} false {sorted(nf)}')
+    un.append('')
+    un.append('# 未実行の行の分岐・条件 (C．上の 2 つと合わせると summary の未実行の分岐・条件の数になる)')
+    for fn, ln in sorted({(e['file'], e['line']) for e in unc_br + unc_cd if e['line_count'] == 0}):
+        nb = sum(1 for e in unc_br if (e['file'], e['line']) == (fn, ln))
+        nc = sum(1 for e in unc_cd if (e['file'], e['line']) == (fn, ln))
+        un.append(f'{fn}:{ln}: branches {nb}, condition outcomes {nc}')
+    un.append(f'(uncovered branches {len(unc_br)}, uncovered condition outcomes {len(unc_cd)})')
     un.append('')
     un.append('# 未実行の命令 (アセンブリ．連続する命令はまとめる)')
     prev = None
@@ -670,7 +697,8 @@ def main():
                'c_functions': {f'{f}:{n}': e['count'] for (f, n), e in cd.funcs.items()},
                'c_lines': {f'{f}:{ln}': c for (f, ln), c in sorted(cd.lines.items())},
                'asm_counts': {f'{f}:{l}:{k}': c for (f, l, k), c in sorted(acounts.items())},
-               'trace': tstats, 'gcov_groups': group_info},
+               'trace': tstats, 'gcov_groups': group_info,
+               'uncovered_branches': unc_br, 'uncovered_conditions': unc_cd},
               open(os.path.join(out, 'summary.json'), 'w'), indent=1, default=list)
     shutil.rmtree(work)
     sys.stdout.write(summary)
