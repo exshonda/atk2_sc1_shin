@@ -54,6 +54,10 @@
  *    __global_pointer$ を定義する．
  */
 
+#define TOPPERS_MACRO_ONLY
+#include "riscv_clic.h"
+#include "prc_rename.h"		/* trap_entry は kernel_trap_entry */
+
 	.section .text.start, "ax"
 	.globl	_start
 	.type	_start, @function
@@ -87,15 +91,32 @@ _start:
 3:
 	bltu	a0, a1, 2b
 
+	/*
+	 *  トラップの入口をカーネルのものにする（prc_initialize と同じ設定）．
+	 *  ここで設定しないと，StartOS の中の prc_initialize までの例外
+	 *  （main の中の例外など）は，ローダが残した mtvec（ESP32-P4 では ROM の
+	 *  処理）へ行く．カーネルの入口は kerflg が FALSE なら exc_before_start
+	 *  で止まる（doc/porting.txt「カーネル起動前に発生したCPU例外」）．
+	 *  .bss（kerflg）のゼロ埋めの後に行う．この時点で mstatus.MIE = 0 なので
+	 *  割込みは来ない．trap_entry を持たない立ち上げ用プログラム
+	 *  （bringup など．弱シンボルで 0 になる）では設定しない．
+	 */
+	la		t0, trap_entry
+	beqz	t0, 5f
+	csrw	CSR_MTVT, t0
+	ori		t0, t0, MTVEC_MODE_CLIC
+	csrw	mtvec, t0
+5:
 	/* ソフトウェア依存の初期化 */
 	la		t0, software_init_hook
 	beqz	t0, 4f
 	jalr	t0
 4:
 	call	main
-5:
-	j		5b
+6:
+	j		6b
 	.size	_start, . - _start
 
 	.weak	hardware_init_hook
 	.weak	software_init_hook
+	.weak	trap_entry
