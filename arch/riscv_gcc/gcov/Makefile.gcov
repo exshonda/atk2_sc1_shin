@@ -1,0 +1,80 @@
+#
+#  gcov カバレッジ計測用の追加定義（ESP32-P4 / riscv32-esp-elf GCC 用）
+#
+#  ビルドディレクトリの Makefile の「末尾」で include すること．
+#  （計装対象のオブジェクト一覧・LDFLAGS・LIBS の定義より後で読む必要がある）
+#
+#      include $(SRCDIR)/arch/riscv_gcc/gcov/Makefile.gcov
+#
+#  使い方は同じディレクトリの README.md を参照．RH850 版
+#  (arch/v850_gcc/gcov/Makefile.gcov) と同じ考え方で，違いは
+#  リンカスクリプトを差し替えずに追加する (INSERT) ことと，libgcov の
+#  マージ関数を自前の空定義に替えること (gcov_merge_stub.c)．
+#
+#  変数:
+#    GCOV_FLAGS       計装オプション．条件カバレッジ (MC/DC) を取る場合は
+#                     -fcondition-coverage を足す (GCC 14)．
+#                     -fprofile-info-section は必須．
+#    GCOV_OBJS        計装するオブジェクト．既定は ATK2 のカーネル側
+#                     (KERNEL_ALL_COBJS から cfg1_out.o を除いたもの)．
+#    GCOV_CFLAGS_VAR  計装オプションを足す変数の名前 (既定 KERNEL_CFLAGS)．
+#    GCOV_LDSCRIPT    .gcov_info を集める追加リンカスクリプト．
+#                     LDFLAGS の「先頭」に -T で足す (元の -T より前に
+#                     渡さないと GNU ld が INSERT 先を見つけられない)．
+#    GCOV_UART_DUMP   true にすると gcov_dump_esp32p4.c をリンクする
+#                     (USB-Serial/JTAG で取り出す場合のみ．アプリから
+#                     gcov_dump() を呼ぶこと)．
+#    GCOV_DUMP_ORDER  gcov_dump_esp32p4.o の order-only 前提
+#                     (既定は ATK2 の Os_Lcfg.timestamp と $(OBJDIR))．
+#
+
+GCOV_DIR ?= $(SRCDIR)/arch/riscv_gcc/gcov
+GCOV_FLAGS ?= --coverage -fprofile-info-section
+GCOV_LDSCRIPT ?= $(GCOV_DIR)/esp32p4_gcov.ld
+GCOV_OBJS ?= $(filter-out $(OBJDIR)/cfg1_out.o,$(KERNEL_ALL_COBJS))
+GCOV_CFLAGS_VAR ?= KERNEL_CFLAGS
+GCOV_DUMP_ORDER ?= Os_Lcfg.timestamp $(OBJDIR)
+
+#
+#  計装する．cfg1_out.o は pass1 のホスト側検査用で実行しないうえ，
+#  計装すると libgcov 無しのリンクで __gcov_merge_add が未定義になるので
+#  除外する (GCOV_OBJS の既定値)．private を付けて，前提のオブジェクト
+#  へ継承させない．
+#
+$(GCOV_OBJS): private $(GCOV_CFLAGS_VAR) += $(GCOV_FLAGS)
+
+#
+#  リンカスクリプトの追加
+#  (LDFLAGS / LIBS はレシピ実行時に展開されるので末尾での変更が効く)
+#
+LDFLAGS := -T $(GCOV_LDSCRIPT) $(LDFLAGS)
+$(OBJFILE): $(GCOV_LDSCRIPT)
+
+#
+#  マージ関数の代わり (常にリンクする．計装しない)．
+#  ESP-IDF のツールチェーンの libgcov.a はファイル出力付きで，そのまま
+#  -lgcov すると _gcov.o が fopen 等を引き込んでリンクできない．
+#  詳細は gcov_merge_stub.c．
+#
+GCOV_STUB_OBJ = $(OBJDIR)/gcov_merge_stub.o
+APPL_COBJS := $(APPL_COBJS) $(GCOV_STUB_OBJ)
+$(OBJFILE): $(GCOV_STUB_OBJ)
+$(GCOV_STUB_OBJ): $(GCOV_DIR)/gcov_merge_stub.c | $(GCOV_DUMP_ORDER)
+	$(CC) -c -o $@ -MD -MP -MF $(DEPDIR)/gcov_merge_stub.d $(CFLAGS) $(APPL_CFLAGS) $<
+
+#
+#  USB-Serial/JTAG ダンプ (任意)．計装しない (GCOV_FLAGS を付けない)．
+#  libgcov.a からは __gcov_info_to_gcda() (_gcov_info_to_gcda.o) だけを
+#  引き込む (マージ関数は上の代わりが先に定義している)．
+#  -fno-tree-loop-distribute-patterns: 自前の strlen() のループが
+#  strlen() の呼び出しに置き換えられないように．
+#
+ifeq ($(GCOV_UART_DUMP),true)
+GCOV_DUMP_OBJ = $(OBJDIR)/gcov_dump_esp32p4.o
+APPL_COBJS := $(APPL_COBJS) $(GCOV_DUMP_OBJ)
+LIBS := -lgcov $(LIBS)
+$(OBJFILE): $(GCOV_DUMP_OBJ)
+$(GCOV_DUMP_OBJ): $(GCOV_DIR)/gcov_dump_esp32p4.c | $(GCOV_DUMP_ORDER)
+	$(CC) -c -o $@ -MD -MP -MF $(DEPDIR)/gcov_dump_esp32p4.d $(CFLAGS) $(APPL_CFLAGS) \
+		-fno-tree-loop-distribute-patterns $<
+endif

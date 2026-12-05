@@ -331,6 +331,42 @@ IDF の `SOC_SYSTIMER_ALARM_MISS_COMPENSATE`（`soc_caps.h:637`）の記述と�
 - エミュレータ（esp-emulator v1.4.0，`make emu`）: バナーと `Input Command:` まで出る．
   エミュレータの標準入力は UART0 につながり，USB-Serial/JTAG の受信には届かないので，
   コマンドの試験と時間の測定はしていない．
+## 11. OpenOCD（USB-Serial/JTAG 経由のデバッガ）
+
+Espressif 版 OpenOCD v0.12.0-esp32-20260424 の `board/esp32p4-builtin.cfg` で，
+M5Stamp P4 の USB-Serial/JTAG（コンソールと同じ USB ケーブル）からつながる．
+実測はすべて 2026-12-05〜06，2 台つないだうちの 2 台目に対して行った．
+起動例と gcov での使い方は `arch/riscv_gcc/gcov/README.md` の 3.1 節と 6 章．
+
+| 項目 | 内容 | 確度 | 根拠 |
+|---|---|---|---|
+| 2 台からの選び方 | `adapter serial <MAC>`（USB のシリアル番号 = MAC．`udevadm info` の `ID_SERIAL_SHORT`）と `adapter usb location 1-1.2` の両方が効く．片方だけ偽にすると，どちらも接続に失敗し，他方のボードへはつながらない | [確定] | 実測（偽の serial で「No device matches the serial string」，偽の location で「could not find or open device」） |
+| つながった先の確認 | JTAG で eFuse の MAC（`0x5012D044` から 2 語）を読む．`0xa0ea9548 0x30ed` = 30:ED:A0:EA:95:48 | [確定] | 実測．番地は OpenOCD の `target/esp32p4.cfg`（`_ESP_EFUSE_MAC_ADDR_REG`） |
+| 接続時の影響 | 接続しただけでは止まらない（`running` のまま） | [確定] | 実測 |
+| コンソールとの同時使用 | できる．接続中もコンソールの送受信，esptool での書き込みができた．書き込み時のリセットは「Hart unexpectedly reset」と出て，OpenOCD はそのまま使えた | [確定] | 実測 |
+| halt 中のコンソール入力 | 失われない．halt 中に送った文字は resume 後に処理された | [確定] | 実測 |
+| halt 中の SYSTIMER | **止まらない**．5.06 秒の halt で SYSTIMER は PC の時計と同じだけ進んだ（5,177ms / 5,174ms） | [確定] | 実測 |
+| halt 中の割込み | 入らず，後から追いつかない（1ms 周期で 5.17 秒の間に 108 回）．ATK2 では halt を挟むとハードウェアカウンタだけが進む | [確定] | 実測 |
+| halt で WDT を止める | halt のたびに TG0/TG1/RTC/スーパー WDT を止める処理が走る | [資料] | OpenOCD `target/esp_common.cfg`（halted イベント），`target/esp32p4.cfg`（`esp32p4_wdt_disable`）．走っていることはログでも見えた |
+| 読み出し速度 | 既定（`sysbus progbuf abstract`）で約 23KB/s（10KB 0.44 秒，100KB 4.3 秒）．`progbuf` にすると停止中約 93KB/s（100KB 1.1 秒）だが動作中は読めない | [確定] | 実測 |
+| 動作中の読み出し | 既定ではシステムバス経由で，動作中でも読める | [確定] | 実測 |
+| キャッシュとの整合 | 停止中にシステムバス経由と progbuf 経由で読んだ値は一致した（5 回．値が変わり続ける領域で） | [確定] | 実測 |
+
+## 12. gcov カバレッジ
+
+riscv32-esp-elf GCC 14.2 の gcov 計装で，ベアメタル方式（`-fprofile-info-section`）の
+カバレッジが取れる．仕組みと手順は `arch/riscv_gcc/gcov/README.md`．
+
+| 項目 | 内容 | 確度 | 根拠 |
+|---|---|---|---|
+| `gcov_info` の構造 | version 語は `B42*`（14.2）．`merge[]` は 9 個で `gcov_info` は 64 バイト | [確定] | `.data..LPBX0` の大きさ，2 経路の .gcda のバイト一致（実測） |
+| libgcov | `libgcov.a` はファイル出力付き．`__gcov_merge_add` が `_gcov.o` を引き込み，`-nostdlib` ではリンクできない．マージ関数を空の定義で与えると `_gcov_info_to_gcda.o`（`abort` と `strlen` だけが要る）だけで済む | [確定] | `nm libgcov.a`，リンクのマップ（実測） |
+| 取り出し | OpenOCD でカウンタを読む方法と，`__gcov_info_to_gcda()` で USB-Serial/JTAG に流す方法の 2 通り．同じ瞬間の .gcda はバイト単位で一致した | [確定] | 実測（試験プログラム，行・分岐と条件の 2 通りのビルド） |
+| 条件カバレッジ | `-fcondition-coverage` が使える．パスカバレッジは GCC 15 からで使えない | [確定] | 実測（`gcov -g`） |
+| ATK2 への適用 | フェーズ 3 の sample1 を `-O2` で計装して実機で起動し，OpenOCD で読んだ API の呼出し回数が送ったコマンドと合った | [確定] | 実測 |
+| 容量 | ロード領域（179KB）に対し，ATK2 sample1 は `-O0` の行・分岐で 57%，`-O0` の条件込みで 126%（あふれる），`-Os` / `-O2` の条件込みで 34% / 41% | [確定] | 実測（`arch/riscv_gcc/gcov/README.md` 8 章） |
+| 計装したコードのフラッシュ実行 | 2 本目のフラッシュのセグメント（0x40010020〜）に計装した関数を置いて実行できた | [確定] | 実測（試験プログラムのみ） |
+| `-Os` の ATK2 | 計装と無関係に，`kernel/task.c` の構造体コピーが `memcpy` になり未定義でリンクできない | [確定] | 実測（フェーズ 3 のコミット 730ebf9） |
 
 ## 更新履歴
 
@@ -338,3 +374,4 @@ IDF の `SOC_SYSTIMER_ALARM_MISS_COMPENSATE`（`soc_caps.h:637`）の記述と�
 - 2026-12-05: フェーズ 1（4 章の WDT を確定，5 章のコンソール，7 章のエミュレータ）．
 - 2026-12-05: フェーズ 2（1〜3 章を実機で確定，7 章に CLIC とタイマの再現度）．
 - 2026-12-05: フェーズ 3（5 章の CPU クロックと core1 を確定，8〜10 章を追加）．
+- 2026-12-06: 11 章（OpenOCD）と 12 章（gcov）を追加（gcov の実験ブランチでは 8・9 章だった）．
