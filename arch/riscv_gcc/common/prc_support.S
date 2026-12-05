@@ -837,3 +837,41 @@ stack_change_and_call_func_2:
 	addi	sp, sp, 16
 	ret
 	.size	stack_change_and_call_func_1, . - stack_change_and_call_func_1
+
+#ifdef ENABLE_RETURN_MAIN
+/*
+ *  main からやり直す（AKTSP の強制マージ用．target_exit から呼ぶ）
+ *
+ *  シャットダウンは割込みの処理中（mil = その割込みのレベル）からも
+ *  起こるので，そのまま main を呼ぶと，次の StartOS の後もそのレベル
+ *  以下の割込みが止まったままになる．割込みの出口でのディスパッチと
+ *  同じく，mcause.mpil = 0，mpie = 0，mpp = M にして mret で抜け，
+ *  mil を 0，MIE = 0 にしてから，初期スタックで main を呼ぶ
+ *  （doc/esp32p4_notes.md 8 章 E3）．
+ */
+	.section .text.kernel_return_main, "ax"
+	.balign	4
+	.globl	return_main
+	.type	return_main, @function
+return_main:
+	csrci	mstatus, MSTATUS_MIE
+	csrr	t0, mcause
+	li		t1, ~(MCAUSE_MPIL_MASK | MCAUSE_MPIE)
+	and		t0, t0, t1
+	li		t1, MCAUSE_MPP_M
+	or		t0, t0, t1
+	csrw	mcause, t0
+	li		t0, MSTATUS_MPIE
+	csrc	mstatus, t0
+	li		t0, MSTATUS_MPP_M
+	csrs	mstatus, t0
+	la		t0, return_main_1
+	csrw	mepc, t0
+	mret
+return_main_1:
+	la		sp, _kernel_stack_top
+	call	main
+1:
+	j		1b
+	.size	return_main, . - return_main
+#endif /* ENABLE_RETURN_MAIN */

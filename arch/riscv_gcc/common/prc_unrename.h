@@ -25,5 +25,6 @@
 #undef start_r
 #undef stack_change_and_call_func_1
 #undef stack_change_and_call_func_2
+#undef return_main
 
 #endif /* TOPPERS_PRC_RENAME_H */

@@ -337,6 +337,14 @@ extern void	start_r(void);
 extern void	stack_change_and_call_func_1(void *func, uint32 arg1);
 extern void	stack_change_and_call_func_2(void *func, uint8 arg1, uint8 arg2);
 
+#ifdef ENABLE_RETURN_MAIN
+/*
+ *  main からやり直す（prc_support.S．AKTSP の強制マージ用）
+ *  割込みの処理中から呼んでもよい（mil を 0 に戻してから main を呼ぶ）
+ */
+extern void	return_main(void) NoReturn;
+#endif /* ENABLE_RETURN_MAIN */
+
 /*
  *  CPU 例外の情報（prc_support.S が例外の入口で記録する．デバッグ用）
  */

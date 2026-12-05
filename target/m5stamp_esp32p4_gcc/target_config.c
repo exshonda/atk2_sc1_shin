@@ -49,18 +49,29 @@
 #include "target_sysmod.h"
 #include "soc/interrupts.h"
 #include "soc/usb_serial_jtag_reg.h"
+#ifdef ENABLE_RETURN_MAIN
+#include "interrupt.h"
+#endif /* ENABLE_RETURN_MAIN */
 
 _Static_assert(INTNO_SIO == ETS_USB_SERIAL_JTAG_INTR_SOURCE, "INTNO_SIO");
 
 /*
  *  ハードウェアの初期化
  *  USB ホストの再接続を待ってから出力する（リセット直後の約 1 秒は
- *  USB が再接続中で，出力が失われる）
+ *  USB が再接続中で，出力が失われる）．待つのはリセット後の最初の
+ *  StartOS だけにする（ENABLE_RETURN_MAIN で main に戻って StartOS を
+ *  繰り返すときは USB は切れていない．usj_host_waited は .bss なので
+ *  リセットでだけ 0 に戻る）
  */
+static boolean	usj_host_waited;
+
 void
 target_hardware_initialize(void)
 {
-	(void) esp32p4_usj_wait_host(USJ_WAIT_FRAMES, USJ_WAIT_SPIN_LIMIT);
+	if (!usj_host_waited) {
+		(void) esp32p4_usj_wait_host(USJ_WAIT_FRAMES, USJ_WAIT_SPIN_LIMIT);
+		usj_host_waited = TRUE;
+	}
 	prc_hardware_initialize();
 }
 
@@ -86,9 +97,29 @@ target_initialize(void)
 void
 target_exit(void)
 {
+#ifndef ENABLE_RETURN_MAIN
 	target_fput_str("Kernel Exit...");
+#else /* ENABLE_RETURN_MAIN */
+	target_fput_str("Kernel Shutdown...");
+#endif /* ENABLE_RETURN_MAIN */
 	chip_terminate();
 	prc_terminate();
+
+#ifdef ENABLE_RETURN_MAIN
+	/*
+	 *  AKTSP の強制マージ用: カーネルの状態を起動前に戻し，main から
+	 *  やり直す（次のテストの StartOS）．StartOS は kerflg が FALSE で
+	 *  ないと受け付けない．プロセッサ依存部の状態（例外のネスト回数，
+	 *  OS 割込み禁止のネスト回数，割込み優先度マスク）は prc_initialize が
+	 *  初期化する．return_main は割込みの処理中から呼ばれても mil を 0 に
+	 *  戻してから main を呼ぶ（prc_support.S）
+	 */
+	kerflg = FALSE;
+	sus_all_cnt = 0U;
+	sus_os_cnt = 0U;
+	return_main();
+#endif /* ENABLE_RETURN_MAIN */
+
 	while (1) {
 	}
 }

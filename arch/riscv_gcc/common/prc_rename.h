@@ -25,5 +25,6 @@
 #define start_r                         kernel_start_r
 #define stack_change_and_call_func_1    kernel_stack_change_and_call_func_1
 #define stack_change_and_call_func_2    kernel_stack_change_and_call_func_2
+#define return_main                     kernel_return_main
 
 #endif /* TOPPERS_PRC_RENAME_H */

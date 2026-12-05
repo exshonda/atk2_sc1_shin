@@ -25,3 +25,4 @@ exit_and_dispatch
 start_r
 stack_change_and_call_func_1
 stack_change_and_call_func_2
+return_main
