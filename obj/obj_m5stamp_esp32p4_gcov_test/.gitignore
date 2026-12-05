@@ -1,0 +1,4 @@
+# ビルド生成物・取り出した .gcda・比較結果はすべて除外し，Makefile だけを追跡する
+*
+!Makefile
+!.gitignore
