@@ -19,4 +19,6 @@ ba2a15f024f03fc21dae5d6684f585fa9d2b96eab256d9cb7662e389df1afe8a  include/soc/lp
 42a6a5df05a366853578bb00fc29298eaf929eae35b71053ab50a1ceef0e3196  include/soc/lp_clkrst_reg.h  <-  components/soc/esp32p4/register/hw_ver1/soc/lp_clkrst_reg.h
 5ccec01ae9c61bb9a2d13f3999174b75abd6efeff3bd290e5a7c7ac6b9dcf8c6  include/soc/hp_system_reg.h  <-  components/soc/esp32p4/register/hw_ver1/soc/hp_system_reg.h
 b587cd29f4635b4dcc8b2ec632a5e3b11f92bf0de30359ed2f7ed0fb9bb6bb3f  include/soc/lp_system_reg.h  <-  components/soc/esp32p4/register/hw_ver1/soc/lp_system_reg.h
+112ca7c71da10819174dfe24d54064474991086a4ddf9f46ad8b9522975f9d8b  include/soc/pmu_reg.h  <-  components/soc/esp32p4/register/hw_ver1/soc/pmu_reg.h
+8c8335911dbd82f0a68792b9d0880495b0d6088935bffb05db018afcdc465629  include/soc/assist_debug_reg.h  <-  components/soc/esp32p4/register/hw_ver1/soc/assist_debug_reg.h
 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30  LICENSE  <-  LICENSE

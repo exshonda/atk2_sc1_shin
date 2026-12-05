@@ -56,6 +56,9 @@ FILES = [
     (f'{_REG}/lp_clkrst_reg.h',             'include/soc/lp_clkrst_reg.h'),
     (f'{_REG}/hp_system_reg.h',             'include/soc/hp_system_reg.h'),
     (f'{_REG}/lp_system_reg.h',             'include/soc/lp_system_reg.h'),
+    # core1 の状態の観測 (stall コード, PC の記録)
+    (f'{_REG}/pmu_reg.h',                   'include/soc/pmu_reg.h'),
+    (f'{_REG}/assist_debug_reg.h',          'include/soc/assist_debug_reg.h'),
 ]
 LICENSE_SRC = 'LICENSE'
 

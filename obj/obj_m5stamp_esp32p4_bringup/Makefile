@@ -4,6 +4,8 @@
 #  make                 ELF (bringup) -> アプリイメージ (bringup.bin)
 #                       -> フラッシュイメージ (bringup_flash.bin)
 #  make flash PORT=...  フラッシュイメージを書き込む
+#  make BRINGUP_MAIN=phase3_probe
+#                       フェーズ 3 の事前確認プログラム (phase3_probe) を作る
 #
 #  ツール:
 #    riscv32-esp-elf GCC   TOOLCHAIN_BIN で場所を指す (既定は ~/.espressif)
@@ -23,7 +25,9 @@ SIZE = $(CROSS)size
 ESPTOOL ?= esptool
 PORT ?= /dev/ttyACM0
 
-OBJNAME = bringup
+# 試験プログラムの選択 (bringup_main: フェーズ 2，phase3_probe: フェーズ 3 の事前確認)
+BRINGUP_MAIN ?= bringup_main
+OBJNAME = $(subst _main,,$(BRINGUP_MAIN))
 LDSCRIPT = $(CHIPDIR)/esp32p4_l2mem.ld
 BOOTDIR = $(TARGETDIR)/boot
 
@@ -41,7 +45,7 @@ IMAGE_OPTS = --chip esp32p4 elf2image --flash-mode dio --flash-freq 80m \
 OBJDIR = objs
 OBJS = $(OBJDIR)/start.o $(OBJDIR)/clic_trap.o $(OBJDIR)/esp32p4_app_desc.o \
        $(OBJDIR)/esp32p4_init.o $(OBJDIR)/esp32p4_usj.o $(OBJDIR)/esp32p4_intc.o \
-       $(OBJDIR)/bringup_main.o
+       $(OBJDIR)/$(BRINGUP_MAIN).o
 
 vpath %.S $(PRCDIR)
 vpath %.c $(CHIPDIR) $(TARGETDIR)/bringup
